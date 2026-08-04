@@ -64,7 +64,9 @@ export async function GET(request: Request) {
       }),
     })),
     dateLabel
-  );
+  ).catch((err) => {
+    console.error("Failed to send daily digest email:", err);
+  });
 
   return NextResponse.json({ ok: true, count: documents?.length ?? 0 });
 }

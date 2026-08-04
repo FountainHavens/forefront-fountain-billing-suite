@@ -48,12 +48,7 @@ export default function ExportCsvButton({ rows }: { rows: Row[] }) {
   }
 
   return (
-    <button
-      type="button"
-      onClick={handleExport}
-      disabled={rows.length === 0}
-      className="rounded-md border border-zinc-300 px-3 py-2 text-sm font-medium text-zinc-700 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-300"
-    >
+    <button type="button" onClick={handleExport} disabled={rows.length === 0} className="btn-secondary">
       Export CSV
     </button>
   );

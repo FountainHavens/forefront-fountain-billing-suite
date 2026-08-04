@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import Masthead from "@/components/Masthead";
 import ExportCsvButton from "./export-csv-button";
 
 const COMPANY_LABELS: Record<string, string> = {
@@ -46,112 +47,105 @@ export default async function AdminPage({
     companyLabel: COMPANY_LABELS[d.company] || d.company,
   }));
 
+  const hasFilters = Boolean(params.staff || params.company || params.from || params.to);
+
   return (
-    <div className="mx-auto max-w-5xl space-y-6 p-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-xl font-semibold text-zinc-900 dark:text-zinc-50">
-          Document log
-        </h1>
-        <ExportCsvButton rows={rows} />
-      </div>
+    <div className="theme">
+      <Masthead title="Billing Suite" subtitle="Admin · document log" />
+      <div className="wrap" style={{ gridTemplateColumns: "1fr" }}>
+        <section>
+          <div className="panel">
+            <div className="panel-h" style={{ justifyContent: "space-between", display: "flex", width: "100%" }}>
+              <div style={{ display: "flex", gap: 9, alignItems: "baseline" }}>
+                <span className="n">—</span>
+                <h2>Filters</h2>
+              </div>
+              <ExportCsvButton rows={rows} />
+            </div>
+            <form method="get" style={{ display: "flex", flexWrap: "wrap", gap: 13, alignItems: "end" }}>
+              <div className="field" style={{ width: 200 }}>
+                <label htmlFor="staff">Staff</label>
+                <select id="staff" name="staff" defaultValue={params.staff || ""}>
+                  <option value="">All</option>
+                  {(staffList ?? []).map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.full_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-      <form method="get" className="flex flex-wrap items-end gap-3 rounded-md border border-zinc-200 p-4 dark:border-zinc-800">
-        <label className="space-y-1 text-sm">
-          <span className="block font-medium text-zinc-700 dark:text-zinc-300">Staff</span>
-          <select name="staff" defaultValue={params.staff || ""} className={selectClass}>
-            <option value="">All</option>
-            {(staffList ?? []).map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.full_name}
-              </option>
-            ))}
-          </select>
-        </label>
+              <div className="field" style={{ width: 220 }}>
+                <label htmlFor="company">Company</label>
+                <select id="company" name="company" defaultValue={params.company || ""}>
+                  <option value="">All</option>
+                  <option value="forefront">Forefront Development Ltd</option>
+                  <option value="fountain">Fountain Havens Ltd</option>
+                </select>
+              </div>
 
-        <label className="space-y-1 text-sm">
-          <span className="block font-medium text-zinc-700 dark:text-zinc-300">Company</span>
-          <select name="company" defaultValue={params.company || ""} className={selectClass}>
-            <option value="">All</option>
-            <option value="forefront">Forefront Development Ltd</option>
-            <option value="fountain">Fountain Havens Ltd</option>
-          </select>
-        </label>
+              <div className="field" style={{ width: 160 }}>
+                <label htmlFor="from">From</label>
+                <input id="from" type="date" name="from" defaultValue={params.from || ""} />
+              </div>
 
-        <label className="space-y-1 text-sm">
-          <span className="block font-medium text-zinc-700 dark:text-zinc-300">From</span>
-          <input type="date" name="from" defaultValue={params.from || ""} className={selectClass} />
-        </label>
+              <div className="field" style={{ width: 160 }}>
+                <label htmlFor="to">To</label>
+                <input id="to" type="date" name="to" defaultValue={params.to || ""} />
+              </div>
 
-        <label className="space-y-1 text-sm">
-          <span className="block font-medium text-zinc-700 dark:text-zinc-300">To</span>
-          <input type="date" name="to" defaultValue={params.to || ""} className={selectClass} />
-        </label>
+              <button type="submit" className="btn-secondary">
+                Filter
+              </button>
+              {hasFilters && (
+                <a href="/admin" className="hint" style={{ marginBottom: 11 }}>
+                  Clear
+                </a>
+              )}
+            </form>
+          </div>
 
-        <button
-          type="submit"
-          className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white dark:bg-zinc-50 dark:text-zinc-900"
-        >
-          Filter
-        </button>
-        {(params.staff || params.company || params.from || params.to) && (
-          <a href="/admin" className="text-sm text-zinc-500 underline dark:text-zinc-400">
-            Clear
-          </a>
-        )}
-      </form>
+          {error && <p className="err" style={{ display: "block" }}>{error.message}</p>}
 
-      {error && (
-        <p className="text-sm text-red-600 dark:text-red-400">{error.message}</p>
-      )}
-
-      <div className="overflow-x-auto rounded-md border border-zinc-200 dark:border-zinc-800">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-zinc-50 dark:bg-zinc-900">
-            <tr>
-              <Th>Time</Th>
-              <Th>Company</Th>
-              <Th>Type</Th>
-              <Th>Number</Th>
-              <Th>Customer</Th>
-              <Th>Amount</Th>
-              <Th>Staff</Th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.id} className="border-t border-zinc-200 dark:border-zinc-800">
-                <Td>{new Date(row.created_at).toLocaleString()}</Td>
-                <Td>{row.companyLabel}</Td>
-                <Td className="capitalize">{row.doc_type}</Td>
-                <Td>{row.number}</Td>
-                <Td>{row.customer}</Td>
-                <Td>
-                  {row.currency} {Number(row.amount).toLocaleString()}
-                </Td>
-                <Td>{row.staffName}</Td>
-              </tr>
-            ))}
-            {rows.length === 0 && (
-              <tr>
-                <td colSpan={7} className="px-3 py-6 text-center text-zinc-500 dark:text-zinc-400">
-                  No documents match these filters.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+          <div className="table-wrap">
+            <table className="data">
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Company</th>
+                  <th>Type</th>
+                  <th>Number</th>
+                  <th>Customer</th>
+                  <th>Amount</th>
+                  <th>Staff</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.id}>
+                    <td>{new Date(row.created_at).toLocaleString()}</td>
+                    <td>{row.companyLabel}</td>
+                    <td style={{ textTransform: "capitalize" }}>{row.doc_type}</td>
+                    <td>{row.number}</td>
+                    <td>{row.customer}</td>
+                    <td>
+                      {row.currency} {Number(row.amount).toLocaleString()}
+                    </td>
+                    <td>{row.staffName}</td>
+                  </tr>
+                ))}
+                {rows.length === 0 && (
+                  <tr>
+                    <td colSpan={7} style={{ textAlign: "center", color: "var(--muted)", padding: "28px 14px" }}>
+                      No documents match these filters.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
       </div>
     </div>
   );
-}
-
-const selectClass =
-  "rounded-md border border-zinc-300 px-2 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900";
-
-function Th({ children }: { children: React.ReactNode }) {
-  return <th className="px-3 py-2 font-medium text-zinc-600 dark:text-zinc-400">{children}</th>;
-}
-
-function Td({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return <td className={`px-3 py-2 ${className}`}>{children}</td>;
 }

@@ -12,6 +12,21 @@ function recipients(envVar: string): string[] {
     .filter(Boolean);
 }
 
+/**
+ * Email isn't set up yet on every deployment (e.g. Resend domain still
+ * pending verification). Rather than let a missing key throw mid-request,
+ * skip sending and log once so it's obvious in server logs why no mail went
+ * out -- the rest of the app (auth, logging, admin dashboard) works fine
+ * without it.
+ */
+function canSend(): boolean {
+  if (!process.env.RESEND_API_KEY || !process.env.RESEND_FROM_EMAIL) {
+    console.warn("Resend is not configured (RESEND_API_KEY/RESEND_FROM_EMAIL missing) -- skipping email send.");
+    return false;
+  }
+  return true;
+}
+
 interface AlertDocument {
   company: string;
   docType: string;
@@ -23,6 +38,7 @@ interface AlertDocument {
 }
 
 export async function sendInstantAlert(doc: AlertDocument) {
+  if (!canSend()) return;
   const to = recipients("ALERT_RECIPIENTS");
   if (to.length === 0) return;
 
@@ -55,6 +71,7 @@ interface DigestDocument {
 }
 
 export async function sendDailyDigest(documents: DigestDocument[], dateLabel: string) {
+  if (!canSend()) return;
   const to = recipients("DIGEST_RECIPIENTS");
   if (to.length === 0) return;
 

@@ -15,10 +15,22 @@ const CURRENCY_WORDS: Record<"NGN" | "USD", { major: string; minor: string }> = 
 
 export const BRANDS: Record<
   "forefront" | "fountain",
-  { name: string; file: string; account: string }
+  { name: string; file: string; account: string; invPrefix: string; rctPrefix: string }
 > = {
-  forefront: { name: "Forefront Development", file: "Forefront", account: "Forefront Development Ltd" },
-  fountain: { name: "Fountain Havens", file: "FountainHavens", account: "Fountain Havens Ltd" },
+  forefront: {
+    name: "Forefront Development",
+    file: "Forefront",
+    account: "Forefront Development Ltd",
+    invPrefix: "FD-",
+    rctPrefix: "RCT-",
+  },
+  fountain: {
+    name: "Fountain Havens",
+    file: "FountainHavens",
+    account: "Fountain Havens Ltd",
+    invPrefix: "FH-",
+    rctPrefix: "RCT-",
+  },
 };
 
 const ONES = [
@@ -74,6 +86,23 @@ export function fmt(n: number): string {
 
 export function sanitizeName(s: string): string {
   return (s || "").trim().replace(/[^\w\s-]/g, "").replace(/\s+/g, "_") || "Customer";
+}
+
+const MONTHS = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+export function todayLabel(): string {
+  const d = new Date();
+  return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+}
+
+export function suggestNumber(company: "forefront" | "fountain", type: "invoice" | "receipt"): string {
+  const b = BRANDS[company];
+  const year = new Date().getFullYear();
+  const prefix = type === "receipt" ? b.rctPrefix : b.invPrefix;
+  return prefix + year + "-" + String(Math.floor(1000 + Math.random() * 9000));
 }
 
 export function documentFilename(params: {
