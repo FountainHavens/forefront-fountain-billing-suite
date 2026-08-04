@@ -1,0 +1,95 @@
+/**
+ * Ported verbatim (logic-wise) from the legacy prototype's inline script --
+ * legacy/index.html, the numberToWords/amountToWords/fmt/BRANDS block.
+ */
+
+export const CURRENCY_SYMBOLS: Record<"NGN" | "USD", string> = {
+  NGN: "₦",
+  USD: "$",
+};
+
+const CURRENCY_WORDS: Record<"NGN" | "USD", { major: string; minor: string }> = {
+  NGN: { major: "Naira", minor: "Kobo" },
+  USD: { major: "Dollars", minor: "Cents" },
+};
+
+export const BRANDS: Record<
+  "forefront" | "fountain",
+  { name: string; file: string; account: string }
+> = {
+  forefront: { name: "Forefront Development", file: "Forefront", account: "Forefront Development Ltd" },
+  fountain: { name: "Fountain Havens", file: "FountainHavens", account: "Fountain Havens Ltd" },
+};
+
+const ONES = [
+  "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
+  "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen",
+  "Eighteen", "Nineteen",
+];
+const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+const SCALE = ["", " Thousand", " Million", " Billion", " Trillion"];
+
+function threeWords(n: number): string {
+  let out = "";
+  if (n >= 100) {
+    out = ONES[Math.floor(n / 100)] + " Hundred";
+    n %= 100;
+    if (n) out += " and ";
+  }
+  if (n >= 20) {
+    out += TENS[Math.floor(n / 10)];
+    if (n % 10) out += "-" + ONES[n % 10];
+  } else if (n > 0) {
+    out += ONES[n];
+  }
+  return out;
+}
+
+function numberToWords(n: number): string {
+  if (n === 0) return "Zero";
+  const g: number[] = [];
+  while (n > 0) {
+    g.push(n % 1000);
+    n = Math.floor(n / 1000);
+  }
+  const parts: string[] = [];
+  for (let i = g.length - 1; i >= 0; i--) {
+    if (g[i]) parts.push(threeWords(g[i]) + SCALE[i]);
+  }
+  return parts.join(", ");
+}
+
+export function amountToWords(amount: number, currency: "NGN" | "USD"): string {
+  const major = Math.floor(amount);
+  const minor = Math.round((amount - major) * 100);
+  const c = CURRENCY_WORDS[currency];
+  let s = numberToWords(major) + " " + c.major;
+  if (minor) s += ", " + numberToWords(minor) + " " + c.minor;
+  return s + " Only";
+}
+
+export function fmt(n: number): string {
+  return n.toLocaleString("en-NG", { maximumFractionDigits: 2 });
+}
+
+export function sanitizeName(s: string): string {
+  return (s || "").trim().replace(/[^\w\s-]/g, "").replace(/\s+/g, "_") || "Customer";
+}
+
+export function documentFilename(params: {
+  company: "forefront" | "fountain";
+  type: "invoice" | "receipt";
+  customerName: string;
+  number: string;
+}): string {
+  const t = params.type === "receipt" ? "Receipt" : "Invoice";
+  return (
+    BRANDS[params.company].file +
+    "_" +
+    t +
+    "_" +
+    sanitizeName(params.customerName) +
+    (params.number ? "_" + params.number : "") +
+    ".pdf"
+  );
+}

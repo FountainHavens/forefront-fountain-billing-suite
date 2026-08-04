@@ -1,18 +1,27 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import {
-  generateDocumentPdf,
-  type Company,
-  type Currency,
-  type DocType,
-  type LineItem,
-} from "@/lib/generator2";
+import { useEffect, useMemo, useState } from "react";
+import { generateDocumentPdf } from "@/lib/generate-document";
+import { amountToWords, CURRENCY_SYMBOLS, fmt } from "@/lib/billing-format";
+import type { BillingLineItem } from "@/lib/generator2";
+
+type Company = "forefront" | "fountain";
+type DocType = "invoice" | "receipt";
+type Currency = "NGN" | "USD";
+
+interface FormItem {
+  description: string;
+  amount: number;
+}
 
 const COMPANIES: { value: Company; label: string }[] = [
   { value: "forefront", label: "Forefront Development Ltd" },
   { value: "fountain", label: "Fountain Havens Ltd" },
 ];
+
+function maxItemsFor(type: DocType): number {
+  return type === "receipt" ? 2 : 3;
+}
 
 function downloadBlob(bytes: Uint8Array, filename: string) {
   const blob = new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" });
@@ -32,15 +41,19 @@ export default function GenerateForm() {
   const [number, setNumber] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [customerId, setCustomerId] = useState("");
+  const [invoiceRef, setInvoiceRef] = useState("");
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [currency, setCurrency] = useState<Currency>("NGN");
-  const [items, setItems] = useState<LineItem[]>([{ description: "", amount: 0 }]);
+  const [items, setItems] = useState<FormItem[]>([{ description: "", amount: 0 }]);
   const [paymentMethod, setPaymentMethod] = useState("");
   const [bankName, setBankName] = useState("");
   const [accountName, setAccountName] = useState("");
   const [accountNumber, setAccountNumber] = useState("");
   const [relationshipManager, setRelationshipManager] = useState("");
   const [signatureName, setSignatureName] = useState("");
+  const [signatureFile, setSignatureFile] = useState<File | null>(null);
+  const [amountWords, setAmountWords] = useState("");
+  const [wordsTouched, setWordsTouched] = useState(false);
 
   const [status, setStatus] = useState<"idle" | "generating" | "error" | "done">("idle");
   const [error, setError] = useState<string | null>(null);
@@ -50,12 +63,23 @@ export default function GenerateForm() {
     [items]
   );
 
-  function updateItem(index: number, patch: Partial<LineItem>) {
+  useEffect(() => {
+    if (!wordsTouched) {
+      setAmountWords(total ? amountToWords(total, currency) : "");
+    }
+  }, [total, currency, wordsTouched]);
+
+  useEffect(() => {
+    const max = maxItemsFor(docType);
+    setItems((prev) => (prev.length > max ? prev.slice(0, max) : prev));
+  }, [docType]);
+
+  function updateItem(index: number, patch: Partial<FormItem>) {
     setItems((prev) => prev.map((item, i) => (i === index ? { ...item, ...patch } : item)));
   }
 
   function addItem() {
-    setItems((prev) => [...prev, { description: "", amount: 0 }]);
+    setItems((prev) => (prev.length < maxItemsFor(docType) ? [...prev, { description: "", amount: 0 }] : prev));
   }
 
   function removeItem(index: number) {
@@ -68,25 +92,36 @@ export default function GenerateForm() {
     setStatus("generating");
 
     try {
-      const fields = {
-        company,
-        docType,
-        number,
-        customerName,
-        customerId: customerId || undefined,
-        date,
-        currency,
-        items,
-        amount: total,
-        paymentMethod: paymentMethod || undefined,
-        bankName: bankName || undefined,
-        accountName: accountName || undefined,
-        accountNumber: accountNumber || undefined,
-        relationshipManager: relationshipManager || undefined,
-        signatureName: signatureName || undefined,
-      };
+      const billingItems: BillingLineItem[] = items
+        .filter((item) => item.amount > 0)
+        .map((item) => ({ description: item.description, amount: fmt(item.amount) }));
 
-      const { bytes, filename } = await generateDocumentPdf(fields);
+      let signatureImage: { bytes: Uint8Array; mime: string } | null = null;
+      if (signatureFile) {
+        signatureImage = {
+          bytes: new Uint8Array(await signatureFile.arrayBuffer()),
+          mime: signatureFile.type,
+        };
+      }
+
+      const { bytes, filename } = await generateDocumentPdf({
+        company,
+        type: docType,
+        number,
+        date,
+        customerId,
+        customerName,
+        invoiceRef,
+        relationshipManager,
+        paymentMethod,
+        items: billingItems,
+        currencySymbol: CURRENCY_SYMBOLS[currency],
+        total: fmt(total),
+        amountInWords: amountWords,
+        bank: { name: bankName, accountName, accountNumber },
+        signatureName,
+        signatureImage,
+      });
       downloadBlob(bytes, filename);
 
       const res = await fetch("/api/documents", {
@@ -198,6 +233,13 @@ export default function GenerateForm() {
             className={inputClass}
           />
         </Field>
+        <Field label="Invoice reference (optional)">
+          <input
+            value={invoiceRef}
+            onChange={(e) => setInvoiceRef(e.target.value)}
+            className={inputClass}
+          />
+        </Field>
         <Field label="Currency">
           <select
             value={currency}
@@ -243,18 +285,30 @@ export default function GenerateForm() {
         <button
           type="button"
           onClick={addItem}
-          className="text-sm font-medium text-zinc-700 underline dark:text-zinc-300"
+          disabled={items.length >= maxItemsFor(docType)}
+          className="text-sm font-medium text-zinc-700 underline disabled:opacity-30 dark:text-zinc-300"
         >
           + Add item
         </button>
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
-          Total: {currency} {total.toLocaleString()}
+          {docType === "receipt" ? "Receipts" : "Invoices"} have space for {maxItemsFor(docType)} line items on the PDF. Total: {CURRENCY_SYMBOLS[currency]} {fmt(total)}
         </p>
       </fieldset>
 
-      <details className="rounded-md border border-zinc-200 p-4 dark:border-zinc-800">
+      <Field label="Amount in words">
+        <input
+          value={amountWords}
+          onChange={(e) => {
+            setAmountWords(e.target.value);
+            setWordsTouched(e.target.value.trim() !== "");
+          }}
+          className={inputClass}
+        />
+      </Field>
+
+      <details className="rounded-md border border-zinc-200 p-4 dark:border-zinc-800" open>
         <summary className="cursor-pointer text-sm font-medium text-zinc-700 dark:text-zinc-300">
-          Payment / signature details (optional)
+          Payment / signature details
         </summary>
         <div className="mt-4 grid grid-cols-2 gap-4">
           <Field label="Payment method">
@@ -274,6 +328,14 @@ export default function GenerateForm() {
           </Field>
           <Field label="Signature name">
             <input value={signatureName} onChange={(e) => setSignatureName(e.target.value)} className={inputClass} />
+          </Field>
+          <Field label="Or signature image (PNG/JPG)">
+            <input
+              type="file"
+              accept="image/png,image/jpeg"
+              onChange={(e) => setSignatureFile(e.target.files?.[0] || null)}
+              className={inputClass}
+            />
           </Field>
         </div>
       </details>

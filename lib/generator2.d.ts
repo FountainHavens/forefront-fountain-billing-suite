@@ -1,0 +1,63 @@
+import type { PDFDocument, rgb, LineCapStyle } from "pdf-lib";
+import type fontkit from "@pdf-lib/fontkit";
+
+export interface GeneratorDeps {
+  PDFDocument: typeof PDFDocument;
+  rgb: typeof rgb;
+  LineCapStyle: typeof LineCapStyle;
+  fontkit: typeof fontkit;
+}
+
+export interface GeneratorAssets {
+  ffHeaderInvoice: Uint8Array;
+  ffHeaderReceipt: Uint8Array;
+  ffFooter: Uint8Array;
+  fhSidebar: Uint8Array;
+  fontReg: Uint8Array;
+  fontBold: Uint8Array;
+  fontItal: Uint8Array;
+  fontPopBold: Uint8Array;
+  fontPopMed: Uint8Array;
+}
+
+export interface BillingLineItem {
+  description: string;
+  /** Pre-formatted amount string, e.g. "12,345.00" -- the generator concatenates it as-is. */
+  amount: string;
+}
+
+export interface BillingBankDetails {
+  name: string;
+  accountName: string;
+  accountNumber: string;
+}
+
+export interface BillingSignatureImage {
+  bytes: Uint8Array;
+  mime: string;
+}
+
+export interface BillingData {
+  company: "forefront" | "fountain";
+  type: "invoice" | "receipt";
+  number: string;
+  date: string;
+  customerId: string;
+  customerName: string;
+  invoiceRef: string;
+  relationshipManager: string;
+  paymentMethod: string;
+  items: BillingLineItem[];
+  currencySymbol: string;
+  /** Pre-formatted total string, e.g. "12,345.00". */
+  total: string;
+  amountInWords: string;
+  bank: BillingBankDetails;
+  signatureName: string;
+  signatureImage: BillingSignatureImage | null;
+}
+
+export function createBillingGenerator(
+  deps: GeneratorDeps,
+  assets: GeneratorAssets
+): (data: BillingData) => Promise<Uint8Array>;
