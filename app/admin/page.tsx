@@ -1,5 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import Masthead from "@/components/Masthead";
+import { APP_NAME } from "@/lib/billing-format";
+import { FilterIcon } from "@/components/icons";
 import ExportCsvButton from "./export-csv-button";
 
 const COMPANY_LABELS: Record<string, string> = {
@@ -51,7 +53,7 @@ export default async function AdminPage({
 
   return (
     <div className="theme">
-      <Masthead title="Billing Suite" subtitle="Admin · document log" />
+      <Masthead title={APP_NAME} subtitle="Admin · document log" />
       <div className="wrap" style={{ gridTemplateColumns: "1fr" }}>
         <section>
           <div className="panel">
@@ -95,6 +97,7 @@ export default async function AdminPage({
               </div>
 
               <button type="submit" className="btn-secondary">
+                <FilterIcon />
                 Filter
               </button>
               {hasFilters && (

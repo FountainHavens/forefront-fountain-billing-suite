@@ -1,5 +1,7 @@
 "use client";
 
+import { DownloadIcon } from "@/components/icons";
+
 interface Row {
   created_at: string;
   companyLabel: string;
@@ -49,6 +51,7 @@ export default function ExportCsvButton({ rows }: { rows: Row[] }) {
 
   return (
     <button type="button" onClick={handleExport} disabled={rows.length === 0} className="btn-secondary">
+      <DownloadIcon />
       Export CSV
     </button>
   );

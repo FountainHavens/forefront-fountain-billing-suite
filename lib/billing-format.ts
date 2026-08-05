@@ -3,6 +3,8 @@
  * legacy/index.html, the numberToWords/amountToWords/fmt/BRANDS block.
  */
 
+export const APP_NAME = "Forefront and Fountain Havens Billing Suite";
+
 export const CURRENCY_SYMBOLS: Record<"NGN" | "USD", string> = {
   NGN: "₦",
   USD: "$",

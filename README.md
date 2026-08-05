@@ -1,4 +1,4 @@
-# Gambit Billing Suite
+# Forefront and Fountain Havens Billing Suite
 
 Staff-only Next.js app for generating invoices/receipts for Forefront
 Development Ltd and Fountain Havens Ltd, with an append-only audit log,

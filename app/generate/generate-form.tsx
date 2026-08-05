@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { generateDocumentPdf } from "@/lib/generate-document";
 import {
   amountToWords,
+  APP_NAME,
   BRANDS,
   CURRENCY_SYMBOLS,
   documentFilename,
@@ -13,6 +14,7 @@ import {
 } from "@/lib/billing-format";
 import type { BillingLineItem } from "@/lib/generator2";
 import Masthead from "@/components/Masthead";
+import { DownloadIcon } from "@/components/icons";
 
 type Company = "forefront" | "fountain";
 type DocType = "invoice" | "receipt";
@@ -189,7 +191,7 @@ export default function GenerateForm() {
   return (
     <div className={`theme ${company === "fountain" ? "fh" : ""}`}>
       <Masthead
-        title="Billing Suite"
+        title={APP_NAME}
         subtitle={`${BRANDS[company].name} · enter the details, download the branded PDF.`}
       />
       <main className="wrap">
@@ -449,11 +451,14 @@ export default function GenerateForm() {
             </div>
 
             <button type="submit" className="btn-primary" disabled={status === "generating"}>
-              {status === "generating"
-                ? "Preparing PDF…"
-                : isReceipt
-                  ? "Download receipt PDF"
-                  : "Download invoice PDF"}
+              {status === "generating" ? (
+                "Preparing PDF…"
+              ) : (
+                <>
+                  <DownloadIcon />
+                  {isReceipt ? "Download receipt PDF" : "Download invoice PDF"}
+                </>
+              )}
             </button>
             {error && (
               <p className="err" style={{ display: "block" }}>

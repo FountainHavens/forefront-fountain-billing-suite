@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Gelasio } from "next/font/google";
+import { APP_NAME } from "@/lib/billing-format";
 import "./globals.css";
 
 const gelasio = Gelasio({
@@ -9,7 +10,7 @@ const gelasio = Gelasio({
 });
 
 export const metadata: Metadata = {
-  title: "Gambit Billing Suite",
+  title: APP_NAME,
   description: "Invoice and receipt generation for Forefront Development and Fountain Havens",
 };
 

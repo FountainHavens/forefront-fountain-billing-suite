@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { ArrowRightIcon } from "@/components/icons";
 
 export default function LoginForm() {
   const router = useRouter();
@@ -69,6 +70,7 @@ export default function LoginForm() {
 
       <button type="submit" disabled={loading} className="btn-primary" style={{ marginTop: 6 }}>
         {loading ? "Signing in…" : "Sign in"}
+        {!loading && <ArrowRightIcon />}
       </button>
     </form>
   );
