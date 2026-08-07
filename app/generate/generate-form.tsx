@@ -58,6 +58,7 @@ export default function GenerateForm() {
   const [numberAuto, setNumberAuto] = useState(true);
   const [date, setDate] = useState(() => todayLabel());
   const [customerId, setCustomerId] = useState("");
+  const [customerCode, setCustomerCode] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [invoiceRef, setInvoiceRef] = useState("");
   const [relationshipManager, setRelationshipManager] = useState("");
@@ -149,6 +150,7 @@ export default function GenerateForm() {
         number: number.trim(),
         date: date.trim(),
         customerId: customerId.trim(),
+        customerCode: customerCode.trim(),
         customerName: customerName.trim(),
         invoiceRef: invoiceRef.trim(),
         relationshipManager: relationshipManager.trim(),
@@ -277,6 +279,14 @@ export default function GenerateForm() {
                     placeholder="CUS-00000"
                     value={customerId}
                     onChange={(e) => setCustomerId(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="customerCode">Customer code</label>
+                  <input
+                    id="customerCode"
+                    value={customerCode}
+                    onChange={(e) => setCustomerCode(e.target.value)}
                   />
                 </div>
                 <div className="field">

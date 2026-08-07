@@ -43,6 +43,7 @@ export interface BillingData {
   number: string;
   date: string;
   customerId: string;
+  customerCode: string;
   customerName: string;
   invoiceRef: string;
   relationshipManager: string;
