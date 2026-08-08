@@ -28,7 +28,7 @@ export default function LoginForm() {
       return;
     }
 
-    router.push(searchParams.get("next") || "/generate");
+    router.push(searchParams.get("next") || "/");
     router.refresh();
   }
 

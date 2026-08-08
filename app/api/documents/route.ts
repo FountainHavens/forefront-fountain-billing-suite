@@ -32,7 +32,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  const { company, doc_type, number, customer, amount, currency } = body;
+  const { company, doc_type, number, customer, amount, currency, invoice_ref } = body;
 
   if (
     !COMPANIES.has(company) ||
@@ -44,7 +44,8 @@ export async function POST(request: Request) {
     !customer.trim() ||
     typeof amount !== "number" ||
     !Number.isFinite(amount) ||
-    amount < 0
+    amount < 0 ||
+    (invoice_ref !== null && invoice_ref !== undefined && typeof invoice_ref !== "string")
   ) {
     return NextResponse.json({ error: "Invalid document fields" }, { status: 400 });
   }
@@ -57,6 +58,7 @@ export async function POST(request: Request) {
     customer,
     amount,
     currency,
+    invoice_ref: invoice_ref || null,
   });
 
   if (insertError) {

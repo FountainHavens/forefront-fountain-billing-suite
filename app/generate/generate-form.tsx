@@ -17,7 +17,9 @@ import {
 } from "@/lib/billing-format";
 import type { BillingLineItem } from "@/lib/generator2";
 import Masthead from "@/components/Masthead";
+import NavBar from "@/components/NavBar";
 import { DownloadIcon } from "@/components/icons";
+import { createClient } from "@/lib/supabase/client";
 
 type Company = "forefront" | "fountain";
 type DocType = "invoice" | "receipt";
@@ -25,6 +27,15 @@ type DocType = "invoice" | "receipt";
 interface ItemRow {
   description: string;
   rawAmount: string;
+}
+
+interface BankAccountOption {
+  id: string;
+  company: Company;
+  bank_name: string;
+  account_name: string;
+  account_number: string;
+  is_default: boolean;
 }
 
 function maxItemsFor(type: DocType): number {
@@ -53,10 +64,14 @@ function downloadBlob(bytes: Uint8Array, filename: string) {
   URL.revokeObjectURL(url);
 }
 
-export default function GenerateForm() {
+export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
   const [company, setCompany] = useState<Company>("forefront");
   const [docType, setDocType] = useState<DocType>("invoice");
-  const [number, setNumber] = useState(() => suggestNumber("forefront", "invoice"));
+  // Starts empty (not a random suggestion) so server and client render the
+  // same initial HTML -- Math.random() in suggestNumber() would otherwise
+  // differ between the SSR pass and the client hydration pass. The
+  // client-only effect below fills in the real suggested number on mount.
+  const [number, setNumber] = useState("");
   const [numberAuto, setNumberAuto] = useState(true);
   const [date, setDate] = useState(() => todayLabel());
   const [customerId, setCustomerId] = useState("");
@@ -67,9 +82,8 @@ export default function GenerateForm() {
   const [paymentMethod, setPaymentMethod] = useState("Bank Transfer");
   const [currency, setCurrency] = useState<Currency>("NGN");
   const [items, setItems] = useState<ItemRow[]>(() => resizeItems([], maxItemsFor("invoice")));
-  const [bankName, setBankName] = useState("");
-  const [accountName, setAccountName] = useState(BRANDS.forefront.account);
-  const [accountNumber, setAccountNumber] = useState("");
+  const [bankAccounts, setBankAccounts] = useState<BankAccountOption[]>([]);
+  const [selectedBankAccountId, setSelectedBankAccountId] = useState("");
   const [signatureName, setSignatureName] = useState("");
   const [signatureFile, setSignatureFile] = useState<File | null>(null);
   const [amountWords, setAmountWords] = useState("");
@@ -88,6 +102,11 @@ export default function GenerateForm() {
   const totalLabel = isReceipt ? "Total Paid" : "Total Due";
   const numberLabel = isReceipt ? "Receipt No." : "Invoice No.";
   const filename = documentFilename({ company, type: docType, customerName, number });
+  const companyBankAccounts = useMemo(
+    () => bankAccounts.filter((a) => a.company === company),
+    [bankAccounts, company]
+  );
+  const selectedBankAccount = companyBankAccounts.find((a) => a.id === selectedBankAccountId) || null;
 
   // resize item rows when doc type changes (receipt = 2 rows, invoice = 3), preserving content
   useEffect(() => {
@@ -99,14 +118,21 @@ export default function GenerateForm() {
     if (numberAuto) setNumber(suggestNumber(company, docType));
   }, [company, docType, numberAuto]);
 
-  // default the account name to the selected brand's, unless staff typed something else
+  // load admin-managed bank accounts once; RLS allows any authenticated staff to read them
   useEffect(() => {
-    setAccountName((prev) =>
-      prev === "" || prev === BRANDS.forefront.account || prev === BRANDS.fountain.account
-        ? BRANDS[company].account
-        : prev
-    );
-  }, [company]);
+    const supabase = createClient();
+    supabase
+      .from("bank_accounts")
+      .select("id, company, bank_name, account_name, account_number, is_default")
+      .then(({ data }) => setBankAccounts(data ?? []));
+  }, []);
+
+  // switch to the selected company's default bank account (or its first one) when it changes
+  useEffect(() => {
+    const preferred = companyBankAccounts.find((a) => a.is_default) || companyBankAccounts[0];
+    setSelectedBankAccountId(preferred?.id || "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [company, bankAccounts]);
 
   // amount-in-words auto-fills from the total until the staff edits it manually
   useEffect(() => {
@@ -161,7 +187,11 @@ export default function GenerateForm() {
         currencySymbol,
         total: fmt(total),
         amountInWords: amountWords.trim(),
-        bank: { name: bankName.trim(), accountName: accountName.trim(), accountNumber: accountNumber.trim() },
+        bank: {
+          name: selectedBankAccount?.bank_name || "",
+          accountName: selectedBankAccount?.account_name || "",
+          accountNumber: selectedBankAccount?.account_number || "",
+        },
         signatureName: signatureName.trim(),
         signatureImage,
       });
@@ -177,6 +207,7 @@ export default function GenerateForm() {
           customer: customerName.trim(),
           amount: total,
           currency,
+          invoice_ref: isReceipt ? invoiceRef.trim() || null : null,
         }),
       });
 
@@ -197,6 +228,7 @@ export default function GenerateForm() {
       <Masthead
         title={APP_NAME}
         subtitle={`${BRANDS[company].name} · enter the details, download the branded PDF.`}
+        nav={<NavBar role={role} />}
       />
       <main className="wrap">
         <section>
@@ -415,25 +447,46 @@ export default function GenerateForm() {
                   <span className="n">04</span>
                   <h2>Bank details</h2>
                 </div>
-                <div className="grid2">
-                  <div className="field">
-                    <label htmlFor="bankName">Bank name</label>
-                    <input id="bankName" value={bankName} onChange={(e) => setBankName(e.target.value)} />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="accountName">Account name</label>
-                    <input id="accountName" value={accountName} onChange={(e) => setAccountName(e.target.value)} />
-                  </div>
-                  <div className="field">
-                    <label htmlFor="accountNumber">Account number</label>
-                    <input
-                      id="accountNumber"
-                      inputMode="numeric"
-                      value={accountNumber}
-                      onChange={(e) => setAccountNumber(e.target.value)}
-                    />
-                  </div>
-                </div>
+                {companyBankAccounts.length === 0 ? (
+                  <p className="hint">
+                    No bank accounts saved for {BRANDS[company].account} yet.
+                    {role === "admin" ? (
+                      <>
+                        {" "}
+                        <a href="/admin/settings" className="section-link">
+                          Add one in Settings
+                        </a>
+                        .
+                      </>
+                    ) : (
+                      " Ask an admin to add one in Settings."
+                    )}
+                  </p>
+                ) : (
+                  <>
+                    <div className="field">
+                      <label htmlFor="bankAccount">Account</label>
+                      <select
+                        id="bankAccount"
+                        value={selectedBankAccountId}
+                        onChange={(e) => setSelectedBankAccountId(e.target.value)}
+                      >
+                        {companyBankAccounts.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.bank_name} — {a.account_number}
+                            {a.is_default ? " (default)" : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {selectedBankAccount && (
+                      <p className="hint">
+                        {selectedBankAccount.account_name} · {selectedBankAccount.bank_name} ·{" "}
+                        {selectedBankAccount.account_number}
+                      </p>
+                    )}
+                  </>
+                )}
               </div>
             )}
 

@@ -1,13 +1,9 @@
 import { createClient } from "@/lib/supabase/server";
 import Masthead from "@/components/Masthead";
-import { APP_NAME } from "@/lib/billing-format";
+import NavBar from "@/components/NavBar";
+import { APP_NAME, BRANDS } from "@/lib/billing-format";
 import { FilterIcon } from "@/components/icons";
 import ExportCsvButton from "./export-csv-button";
-
-const COMPANY_LABELS: Record<string, string> = {
-  forefront: "Forefront Development Ltd",
-  fountain: "Fountain Havens Ltd",
-};
 
 interface SearchParams {
   staff?: string;
@@ -46,14 +42,14 @@ export default async function AdminPage({
   const rows = (documents ?? []).map((d) => ({
     ...d,
     staffName: nameById.get(d.staff_id) || d.staff_id,
-    companyLabel: COMPANY_LABELS[d.company] || d.company,
+    companyLabel: BRANDS[d.company as "forefront" | "fountain"]?.account || d.company,
   }));
 
   const hasFilters = Boolean(params.staff || params.company || params.from || params.to);
 
   return (
     <div className="theme">
-      <Masthead title={APP_NAME} subtitle="Admin · document log" />
+      <Masthead title={APP_NAME} subtitle="Admin · document log" nav={<NavBar role="admin" />} />
       <div className="wrap" style={{ gridTemplateColumns: "1fr" }}>
         <section>
           <div className="panel">

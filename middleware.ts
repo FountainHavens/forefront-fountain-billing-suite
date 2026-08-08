@@ -30,7 +30,8 @@ export async function middleware(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const { pathname } = request.nextUrl;
-  const isProtected = pathname.startsWith("/generate") || pathname.startsWith("/admin");
+  const isProtected =
+    pathname === "/" || pathname.startsWith("/generate") || pathname.startsWith("/admin");
 
   if (isProtected && !user) {
     const url = request.nextUrl.clone();
@@ -48,7 +49,7 @@ export async function middleware(request: NextRequest) {
 
     if (profile?.role !== "admin") {
       const url = request.nextUrl.clone();
-      url.pathname = "/generate";
+      url.pathname = "/";
       return NextResponse.redirect(url);
     }
   }
