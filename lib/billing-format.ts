@@ -5,15 +5,25 @@
 
 export const APP_NAME = "Forefront and Fountain Havens Billing Suite";
 
-export const CURRENCY_SYMBOLS: Record<"NGN" | "USD", string> = {
-  NGN: "₦",
-  USD: "$",
+export type Currency = "NGN" | "USD" | "GBP" | "EUR" | "CAD" | "AED" | "GHS" | "ZAR" | "KES";
+
+export const CURRENCIES: Record<Currency, { symbol: string; label: string; major: string; minor: string }> = {
+  NGN: { symbol: "₦", label: "₦ — Nigerian Naira", major: "Naira", minor: "Kobo" },
+  USD: { symbol: "$", label: "$ — US Dollar", major: "Dollars", minor: "Cents" },
+  GBP: { symbol: "£", label: "£ — British Pound", major: "Pounds", minor: "Pence" },
+  EUR: { symbol: "€", label: "€ — Euro", major: "Euros", minor: "Cents" },
+  CAD: { symbol: "CA$", label: "CA$ — Canadian Dollar", major: "Dollars", minor: "Cents" },
+  AED: { symbol: "AED", label: "AED — UAE Dirham", major: "Dirhams", minor: "Fils" },
+  GHS: { symbol: "GH₵", label: "₵ — Ghanaian Cedi", major: "Cedis", minor: "Pesewas" },
+  ZAR: { symbol: "R", label: "R — South African Rand", major: "Rand", minor: "Cents" },
+  KES: { symbol: "KSh", label: "KSh — Kenyan Shilling", major: "Shillings", minor: "Cents" },
 };
 
-const CURRENCY_WORDS: Record<"NGN" | "USD", { major: string; minor: string }> = {
-  NGN: { major: "Naira", minor: "Kobo" },
-  USD: { major: "Dollars", minor: "Cents" },
-};
+export const CURRENCY_CODES = Object.keys(CURRENCIES) as Currency[];
+
+export const CURRENCY_SYMBOLS: Record<Currency, string> = Object.fromEntries(
+  CURRENCY_CODES.map((code) => [code, CURRENCIES[code].symbol])
+) as Record<Currency, string>;
 
 export const BRANDS: Record<
   "forefront" | "fountain",
@@ -73,10 +83,10 @@ function numberToWords(n: number): string {
   return parts.join(", ");
 }
 
-export function amountToWords(amount: number, currency: "NGN" | "USD"): string {
+export function amountToWords(amount: number, currency: Currency): string {
   const major = Math.floor(amount);
   const minor = Math.round((amount - major) * 100);
-  const c = CURRENCY_WORDS[currency];
+  const c = CURRENCIES[currency];
   let s = numberToWords(major) + " " + c.major;
   if (minor) s += ", " + numberToWords(minor) + " " + c.minor;
   return s + " Only";

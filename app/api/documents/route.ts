@@ -1,13 +1,16 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { sendInstantAlert } from "@/lib/email";
+import { CURRENCY_CODES } from "@/lib/billing-format";
 
 const COMPANIES = new Set(["forefront", "fountain"]);
 const DOC_TYPES = new Set(["invoice", "receipt"]);
-const CURRENCIES = new Set(["NGN", "USD"]);
+const CURRENCY_SET = new Set<string>(CURRENCY_CODES);
 
 function thresholdFor(currency: string): number | null {
-  const raw = currency === "NGN" ? process.env.THRESHOLD_NGN : process.env.THRESHOLD_USD;
+  // One optional env var per currency, e.g. THRESHOLD_NGN, THRESHOLD_GBP --
+  // unset means no instant-alert threshold for that currency.
+  const raw = process.env[`THRESHOLD_${currency}`];
   if (!raw) return null;
   const value = Number(raw);
   return Number.isFinite(value) ? value : null;
@@ -34,7 +37,7 @@ export async function POST(request: Request) {
   if (
     !COMPANIES.has(company) ||
     !DOC_TYPES.has(doc_type) ||
-    !CURRENCIES.has(currency) ||
+    !CURRENCY_SET.has(currency) ||
     typeof number !== "string" ||
     !number.trim() ||
     typeof customer !== "string" ||

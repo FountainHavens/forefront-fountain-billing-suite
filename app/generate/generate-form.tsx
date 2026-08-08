@@ -6,11 +6,14 @@ import {
   amountToWords,
   APP_NAME,
   BRANDS,
+  CURRENCIES,
+  CURRENCY_CODES,
   CURRENCY_SYMBOLS,
   documentFilename,
   fmt,
   suggestNumber,
   todayLabel,
+  type Currency,
 } from "@/lib/billing-format";
 import type { BillingLineItem } from "@/lib/generator2";
 import Masthead from "@/components/Masthead";
@@ -18,7 +21,6 @@ import { DownloadIcon } from "@/components/icons";
 
 type Company = "forefront" | "fountain";
 type DocType = "invoice" | "receipt";
-type Currency = "NGN" | "USD";
 
 interface ItemRow {
   description: string;
@@ -350,8 +352,11 @@ export default function GenerateForm() {
                 <div className="field">
                   <label htmlFor="currency">Currency</label>
                   <select id="currency" value={currency} onChange={(e) => setCurrency(e.target.value as Currency)}>
-                    <option value="NGN">₦ — Nigerian Naira</option>
-                    <option value="USD">$ — US Dollar</option>
+                    {CURRENCY_CODES.map((code) => (
+                      <option key={code} value={code}>
+                        {CURRENCIES[code].label}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>
