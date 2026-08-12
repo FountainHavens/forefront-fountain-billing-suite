@@ -14,6 +14,8 @@ export interface OutstandingInvoice {
   balance: number;
   status: "unpaid" | "partly_paid";
   ageDays: number;
+  installmentTotal: number | null;
+  nextInstallment: { number: number; dueDate: string } | null;
 }
 
 /**
@@ -61,6 +63,19 @@ export async function getOutstandingInvoices(
     );
   }
 
+  const { data: installments } = await supabase
+    .from("invoice_installments")
+    .select("invoice_id, installment_number, amount, due_date")
+    .in("invoice_id", invoices.map((inv) => inv.id))
+    .order("installment_number", { ascending: true });
+
+  const installmentsByInvoiceId = new Map<string, { installment_number: number; amount: number; due_date: string }[]>();
+  for (const inst of installments ?? []) {
+    const list = installmentsByInvoiceId.get(inst.invoice_id) || [];
+    list.push(inst);
+    installmentsByInvoiceId.set(inst.invoice_id, list);
+  }
+
   const now = Date.now();
 
   return invoices
@@ -69,6 +84,17 @@ export async function getOutstandingInvoices(
       const amount = Number(inv.amount);
       const balance = Math.max(amount - paid, 0);
       const ageDays = Math.floor((now - new Date(inv.created_at).getTime()) / 86_400_000);
+      const plan = installmentsByInvoiceId.get(inv.id) || [];
+
+      let nextInstallment: OutstandingInvoice["nextInstallment"] = null;
+      let cumulative = 0;
+      for (const inst of plan) {
+        cumulative += Number(inst.amount);
+        if (paid < cumulative - 0.01) {
+          nextInstallment = { number: inst.installment_number, dueDate: inst.due_date };
+          break;
+        }
+      }
 
       return {
         id: inv.id,
@@ -83,6 +109,8 @@ export async function getOutstandingInvoices(
         balance,
         status: (paid > 0 ? "partly_paid" : "unpaid") as OutstandingInvoice["status"],
         ageDays,
+        installmentTotal: plan.length > 0 ? plan.length : null,
+        nextInstallment,
       };
     })
     .filter((inv) => inv.balance > 0);

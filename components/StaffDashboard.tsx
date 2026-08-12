@@ -63,6 +63,8 @@ export default async function StaffDashboard({ supabase }: { supabase: SupabaseC
                     <th>Balance</th>
                     <th>Age</th>
                     <th>Status</th>
+                    <th>Plan</th>
+                    <th></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -79,6 +81,16 @@ export default async function StaffDashboard({ supabase }: { supabase: SupabaseC
                         <span className={inv.status === "unpaid" ? "pill pill-unpaid" : "pill pill-partly"}>
                           {inv.status === "unpaid" ? "Unpaid" : "Partly paid"}
                         </span>
+                      </td>
+                      <td style={{ fontSize: 11.5, color: "var(--muted)" }}>
+                        {inv.nextInstallment
+                          ? `#${inv.nextInstallment.number}/${inv.installmentTotal} due ${inv.nextInstallment.dueDate}`
+                          : "—"}
+                      </td>
+                      <td>
+                        <a href={`/generate?receiptFor=${inv.id}`} className="section-link">
+                          Generate receipt
+                        </a>
                       </td>
                     </tr>
                   ))}

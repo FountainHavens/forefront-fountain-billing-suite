@@ -89,7 +89,9 @@ export default async function AdminDashboard({ supabase }: { supabase: SupabaseC
                     <th>Balance</th>
                     <th>Age</th>
                     <th>Status</th>
+                    <th>Plan</th>
                     <th>Staff</th>
+                    <th></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -107,7 +109,17 @@ export default async function AdminDashboard({ supabase }: { supabase: SupabaseC
                           {inv.status === "unpaid" ? "Unpaid" : "Partly paid"}
                         </span>
                       </td>
+                      <td style={{ fontSize: 11.5, color: "var(--muted)" }}>
+                        {inv.nextInstallment
+                          ? `#${inv.nextInstallment.number}/${inv.installmentTotal} due ${inv.nextInstallment.dueDate}`
+                          : "—"}
+                      </td>
                       <td>{nameById.get(inv.staffId) || inv.staffId}</td>
+                      <td>
+                        <a href={`/generate?receiptFor=${inv.id}`} className="section-link">
+                          Generate receipt
+                        </a>
+                      </td>
                     </tr>
                   ))}
                 </tbody>

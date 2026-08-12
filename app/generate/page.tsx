@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { createClient } from "@/lib/supabase/server";
 import GenerateForm from "./generate-form";
 
@@ -14,5 +15,9 @@ export default async function GeneratePage() {
     .eq("id", user!.id)
     .single();
 
-  return <GenerateForm role={profile?.role === "admin" ? "admin" : "staff"} />;
+  return (
+    <Suspense>
+      <GenerateForm role={profile?.role === "admin" ? "admin" : "staff"} />
+    </Suspense>
+  );
 }

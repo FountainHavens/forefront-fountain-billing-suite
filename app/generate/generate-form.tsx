@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { generateDocumentPdf } from "@/lib/generate-document";
 import {
   amountToWords,
@@ -38,6 +39,11 @@ interface BankAccountOption {
   is_default: boolean;
 }
 
+interface RelationshipManagerOption {
+  id: string;
+  name: string;
+}
+
 function maxItemsFor(type: DocType): number {
   return type === "receipt" ? 2 : 3;
 }
@@ -50,6 +56,12 @@ function resizeItems(items: ItemRow[], size: number): ItemRow[] {
   const next = items.slice(0, size);
   while (next.length < size) next.push({ description: "", rawAmount: "" });
   return next;
+}
+
+function defaultDueDate(installmentIndex: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + (installmentIndex + 1) * 30);
+  return d.toISOString().slice(0, 10);
 }
 
 function downloadBlob(bytes: Uint8Array, filename: string) {
@@ -65,6 +77,8 @@ function downloadBlob(bytes: Uint8Array, filename: string) {
 }
 
 export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
+  const searchParams = useSearchParams();
+  const receiptForId = searchParams.get("receiptFor");
   const [company, setCompany] = useState<Company>("forefront");
   const [docType, setDocType] = useState<DocType>("invoice");
   // Starts empty (not a random suggestion) so server and client render the
@@ -78,7 +92,8 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
   const [customerCode, setCustomerCode] = useState("");
   const [customerName, setCustomerName] = useState("");
   const [invoiceRef, setInvoiceRef] = useState("");
-  const [relationshipManager, setRelationshipManager] = useState("");
+  const [relationshipManagers, setRelationshipManagers] = useState<RelationshipManagerOption[]>([]);
+  const [relationshipManagerId, setRelationshipManagerId] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("Bank Transfer");
   const [currency, setCurrency] = useState<Currency>("NGN");
   const [items, setItems] = useState<ItemRow[]>(() => resizeItems([], maxItemsFor("invoice")));
@@ -88,6 +103,12 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
   const [signatureFile, setSignatureFile] = useState<File | null>(null);
   const [amountWords, setAmountWords] = useState("");
   const [wordsTouched, setWordsTouched] = useState(false);
+  const [installmentsEnabled, setInstallmentsEnabled] = useState(false);
+  const [installmentCount, setInstallmentCount] = useState(2);
+  const [installmentDueDates, setInstallmentDueDates] = useState<string[]>(() => [
+    defaultDueDate(0),
+    defaultDueDate(1),
+  ]);
 
   const [status, setStatus] = useState<"idle" | "generating" | "error" | "done">("idle");
   const [error, setError] = useState<string | null>(null);
@@ -107,24 +128,48 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
     [bankAccounts, company]
   );
   const selectedBankAccount = companyBankAccounts.find((a) => a.id === selectedBankAccountId) || null;
+  const selectedRelationshipManager = relationshipManagers.find((m) => m.id === relationshipManagerId) || null;
+  const installmentAmounts = useMemo(() => {
+    if (!installmentsEnabled || installmentCount < 2 || total <= 0) return [];
+    const base = Math.floor((total / installmentCount) * 100) / 100;
+    const amounts = new Array(installmentCount).fill(base);
+    const remainder = Math.round((total - base * installmentCount) * 100) / 100;
+    amounts[amounts.length - 1] = Math.round((amounts[amounts.length - 1] + remainder) * 100) / 100;
+    return amounts;
+  }, [installmentsEnabled, installmentCount, total]);
 
   // resize item rows when doc type changes (receipt = 2 rows, invoice = 3), preserving content
   useEffect(() => {
     setItems((prev) => resizeItems(prev, maxItemsFor(docType)));
   }, [docType]);
 
+  // resize the installment due-date list when the chosen count changes, preserving existing dates
+  useEffect(() => {
+    setInstallmentDueDates((prev) => {
+      const next = prev.slice(0, installmentCount);
+      while (next.length < installmentCount) next.push(defaultDueDate(next.length));
+      return next;
+    });
+  }, [installmentCount]);
+
   // auto-suggest a document number until the staff member edits it manually
   useEffect(() => {
     if (numberAuto) setNumber(suggestNumber(company, docType));
   }, [company, docType, numberAuto]);
 
-  // load admin-managed bank accounts once; RLS allows any authenticated staff to read them
+  // load admin-managed bank accounts and relationship managers once; RLS
+  // allows any authenticated staff to read them
   useEffect(() => {
     const supabase = createClient();
     supabase
       .from("bank_accounts")
       .select("id, company, bank_name, account_name, account_number, is_default")
       .then(({ data }) => setBankAccounts(data ?? []));
+    supabase
+      .from("relationship_managers")
+      .select("id, name")
+      .order("name")
+      .then(({ data }) => setRelationshipManagers(data ?? []));
   }, []);
 
   // switch to the selected company's default bank account (or its first one) when it changes
@@ -133,6 +178,39 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
     setSelectedBankAccountId(preferred?.id || "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [company, bankAccounts]);
+
+  // "Generate receipt" one-click flow from an outstanding invoice on a
+  // dashboard: pre-fill everything already known about the invoice so the
+  // staff member only has to fill in what's actually new (payment method,
+  // relationship manager, signature, and the amount if it's a partial payment).
+  useEffect(() => {
+    if (!receiptForId) return;
+    const supabase = createClient();
+    (async () => {
+      const { data: doc } = await supabase
+        .from("documents")
+        .select("company, number, customer, currency, amount")
+        .eq("id", receiptForId)
+        .single();
+      if (!doc) return;
+
+      const { data: paid } = await supabase.rpc("invoice_paid_total", {
+        p_company: doc.company,
+        p_invoice_ref: doc.number,
+      });
+      const balance = Math.max(Number(doc.amount) - (Number(paid) || 0), 0);
+
+      setCompany(doc.company as Company);
+      setDocType("receipt");
+      setCustomerName(doc.customer);
+      setInvoiceRef(doc.number);
+      setCurrency(doc.currency as Currency);
+      setItems([
+        { description: `Payment for Invoice #${doc.number}`, rawAmount: balance ? String(balance) : "" },
+        { description: "", rawAmount: "" },
+      ]);
+    })();
+  }, [receiptForId]);
 
   // amount-in-words auto-fills from the total until the staff edits it manually
   useEffect(() => {
@@ -181,7 +259,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
         customerCode: customerCode.trim(),
         customerName: customerName.trim(),
         invoiceRef: invoiceRef.trim(),
-        relationshipManager: relationshipManager.trim(),
+        relationshipManager: selectedRelationshipManager?.name || "",
         paymentMethod,
         items: billingItems,
         currencySymbol,
@@ -214,6 +292,19 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.error || "Document generated, but logging it failed.");
+      }
+
+      if (!isReceipt && installmentsEnabled && installmentAmounts.length > 0) {
+        const { id: newInvoiceId } = await res.json();
+        const supabase = createClient();
+        await supabase.from("invoice_installments").insert(
+          installmentAmounts.map((amt, i) => ({
+            invoice_id: newInvoiceId,
+            installment_number: i + 1,
+            amount: amt,
+            due_date: installmentDueDates[i],
+          }))
+        );
       }
 
       setStatus("done");
@@ -349,11 +440,18 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
                   </div>
                   <div className="field">
                     <label htmlFor="relationshipManager">Relationship manager</label>
-                    <input
+                    <select
                       id="relationshipManager"
-                      value={relationshipManager}
-                      onChange={(e) => setRelationshipManager(e.target.value)}
-                    />
+                      value={relationshipManagerId}
+                      onChange={(e) => setRelationshipManagerId(e.target.value)}
+                    >
+                      <option value="">— None —</option>
+                      {relationshipManagers.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div className="field">
                     <label htmlFor="paymentMethod">Payment method</label>
@@ -439,6 +537,60 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
                 />
                 <p className="hint">Written automatically from the total — edit if you prefer different wording.</p>
               </div>
+
+              {!isReceipt && (
+                <div style={{ marginTop: 16 }}>
+                  <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, fontWeight: 600, color: "var(--deep)" }}>
+                    <input
+                      type="checkbox"
+                      checked={installmentsEnabled}
+                      onChange={(e) => setInstallmentsEnabled(e.target.checked)}
+                    />
+                    Split into installments
+                  </label>
+                  {installmentsEnabled && (
+                    <div style={{ marginTop: 12 }}>
+                      <div className="field" style={{ maxWidth: 220 }}>
+                        <label htmlFor="installmentCount">Number of installments</label>
+                        <select
+                          id="installmentCount"
+                          value={installmentCount}
+                          onChange={(e) => setInstallmentCount(Number(e.target.value))}
+                        >
+                          {[2, 3, 4, 5, 6].map((n) => (
+                            <option key={n} value={n}>
+                              {n}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div style={{ marginTop: 10 }}>
+                        {installmentDueDates.map((date, i) => (
+                          <div className="item-row" key={i}>
+                            <div className="field">
+                              <label>Installment {i + 1} due date</label>
+                              <input
+                                type="date"
+                                value={date}
+                                onChange={(e) => {
+                                  const next = [...installmentDueDates];
+                                  next[i] = e.target.value;
+                                  setInstallmentDueDates(next);
+                                }}
+                              />
+                            </div>
+                            <div className="field">
+                              <label>Amount</label>
+                              <input value={`${currencySymbol} ${fmt(installmentAmounts[i] || 0)}`} readOnly disabled />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <p className="hint">Amounts are split evenly across the total; only due dates are editable.</p>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {!isReceipt && (

@@ -50,16 +50,20 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid document fields" }, { status: 400 });
   }
 
-  const { error: insertError } = await supabase.from("documents").insert({
-    staff_id: user.id,
-    company,
-    doc_type,
-    number,
-    customer,
-    amount,
-    currency,
-    invoice_ref: invoice_ref || null,
-  });
+  const { data: inserted, error: insertError } = await supabase
+    .from("documents")
+    .insert({
+      staff_id: user.id,
+      company,
+      doc_type,
+      number,
+      customer,
+      amount,
+      currency,
+      invoice_ref: invoice_ref || null,
+    })
+    .select("id")
+    .single();
 
   if (insertError) {
     return NextResponse.json({ error: insertError.message }, { status: 500 });
@@ -86,5 +90,5 @@ export async function POST(request: Request) {
     });
   }
 
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, id: inserted.id });
 }
