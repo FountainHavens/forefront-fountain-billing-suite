@@ -1,8 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import Masthead from "@/components/Masthead";
-import NavBar from "@/components/NavBar";
-import { APP_NAME } from "@/lib/billing-format";
+import PageHeader from "@/components/PageHeader";
 import TeamMembersClient from "./team-members-client";
 
 export default async function TeamPage() {
@@ -32,7 +30,7 @@ export default async function TeamPage() {
 
   return (
     <div className="theme">
-      <Masthead title={APP_NAME} subtitle="Admin · team members" nav={<NavBar role="admin" />} />
+      <PageHeader title="Team" description="Manage staff accounts, roles, and access." />
       <div className="wrap" style={{ gridTemplateColumns: "1fr" }}>
         <section>
           <TeamMembersClient staff={staff} />

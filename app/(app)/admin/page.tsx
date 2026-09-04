@@ -1,13 +1,15 @@
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
-import Masthead from "@/components/Masthead";
-import NavBar from "@/components/NavBar";
-import { APP_NAME, BRANDS } from "@/lib/billing-format";
+import PageHeader from "@/components/PageHeader";
+import { BRANDS } from "@/lib/billing-format";
 import { FilterIcon } from "@/components/icons";
 import ExportCsvButton from "./export-csv-button";
 
 interface SearchParams {
   staff?: string;
   company?: string;
+  type?: string;
+  customer?: string;
   from?: string;
   to?: string;
 }
@@ -32,6 +34,8 @@ export default async function AdminPage({
 
   if (params.staff) query = query.eq("staff_id", params.staff);
   if (params.company) query = query.eq("company", params.company);
+  if (params.type) query = query.eq("doc_type", params.type);
+  if (params.customer) query = query.ilike("customer", `%${params.customer}%`);
   if (params.from) query = query.gte("created_at", params.from);
   if (params.to) query = query.lte("created_at", `${params.to}T23:59:59`);
 
@@ -45,11 +49,13 @@ export default async function AdminPage({
     companyLabel: BRANDS[d.company as "forefront" | "fountain"]?.account || d.company,
   }));
 
-  const hasFilters = Boolean(params.staff || params.company || params.from || params.to);
+  const hasFilters = Boolean(
+    params.staff || params.company || params.type || params.customer || params.from || params.to
+  );
 
   return (
     <div className="theme">
-      <Masthead title={APP_NAME} subtitle="Admin · document log" nav={<NavBar role="admin" />} />
+      <PageHeader title="Audit Log" description="Every generated invoice and receipt, in one append-only log." />
       <div className="wrap" style={{ gridTemplateColumns: "1fr" }}>
         <section>
           <div className="panel">
@@ -82,6 +88,26 @@ export default async function AdminPage({
                 </select>
               </div>
 
+              <div className="field" style={{ width: 200 }}>
+                <label htmlFor="type">Type</label>
+                <select id="type" name="type" defaultValue={params.type || ""}>
+                  <option value="">All</option>
+                  <option value="invoice">Invoice</option>
+                  <option value="receipt">Receipt</option>
+                </select>
+              </div>
+
+              <div className="field" style={{ width: 200 }}>
+                <label htmlFor="customer">Customer name</label>
+                <input
+                  id="customer"
+                  type="text"
+                  name="customer"
+                  placeholder="Search name"
+                  defaultValue={params.customer || ""}
+                />
+              </div>
+
               <div className="field" style={{ width: 160 }}>
                 <label htmlFor="from">From</label>
                 <input id="from" type="date" name="from" defaultValue={params.from || ""} />
@@ -97,51 +123,42 @@ export default async function AdminPage({
                 Filter
               </button>
               {hasFilters && (
-                <a href="/admin" className="hint" style={{ marginBottom: 11 }}>
+                <Link href="/admin" className="hint" style={{ marginBottom: 11 }}>
                   Clear
-                </a>
+                </Link>
               )}
             </form>
           </div>
 
           {error && <p className="err" style={{ display: "block" }}>{error.message}</p>}
 
-          <div className="table-wrap">
-            <table className="data">
-              <thead>
-                <tr>
-                  <th>Time</th>
-                  <th>Company</th>
-                  <th>Type</th>
-                  <th>Number</th>
-                  <th>Customer</th>
-                  <th>Amount</th>
-                  <th>Staff</th>
-                </tr>
-              </thead>
-              <tbody>
+          <div className="panel">
+            {rows.length === 0 ? (
+              <p className="empty-note">No documents match these filters.</p>
+            ) : (
+              <div className="timeline">
                 {rows.map((row) => (
-                  <tr key={row.id}>
-                    <td>{new Date(row.created_at).toLocaleString()}</td>
-                    <td>{row.companyLabel}</td>
-                    <td style={{ textTransform: "capitalize" }}>{row.doc_type}</td>
-                    <td>{row.number}</td>
-                    <td>{row.customer}</td>
-                    <td>
-                      {row.currency} {Number(row.amount).toLocaleString()}
-                    </td>
-                    <td>{row.staffName}</td>
-                  </tr>
+                  <div className="timeline-item" key={row.id}>
+                    <div className="timeline-rail">
+                      <span className="timeline-dot" />
+                    </div>
+                    <div className="timeline-body">
+                      <div className="timeline-row">
+                        <p className="timeline-title">
+                          <strong>{row.staffName}</strong>{" "}
+                          {row.doc_type === "invoice" ? "generated an invoice" : "recorded a receipt"}
+                        </p>
+                        <span className="timeline-time">{new Date(row.created_at).toLocaleString()}</span>
+                      </div>
+                      <p className="timeline-meta">
+                        {row.number} · {row.companyLabel} · {row.customer} · {row.currency}{" "}
+                        {Number(row.amount).toLocaleString()}
+                      </p>
+                    </div>
+                  </div>
                 ))}
-                {rows.length === 0 && (
-                  <tr>
-                    <td colSpan={7} style={{ textAlign: "center", color: "var(--muted)", padding: "28px 14px" }}>
-                      No documents match these filters.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+              </div>
+            )}
           </div>
         </section>
       </div>

@@ -1,0 +1,162 @@
+import { cookies } from "next/headers";
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/server";
+import PageHeader from "@/components/PageHeader";
+import EmptyState from "@/components/EmptyState";
+import { FilterIcon } from "@/components/icons";
+import { BRANDS, COMPANY_LIST, fmt, type Company } from "@/lib/billing-format";
+import { getInvoicesList } from "@/lib/invoice-balances";
+
+interface SearchParams {
+  q?: string;
+  company?: string;
+}
+
+export default async function CustomersPage({
+  searchParams,
+}: {
+  searchParams: Promise<SearchParams>;
+}) {
+  const params = await searchParams;
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user!.id).single();
+  const isAdmin = profile?.role === "admin";
+
+  const cookieStore = await cookies();
+  const workspaceCompany = cookieStore.get("selected_company")?.value;
+  const companyFilter =
+    params.company || (workspaceCompany && workspaceCompany !== "all" ? workspaceCompany : undefined);
+
+  let customersQuery = supabase
+    .from("customers")
+    .select("id, company, customer_id, customer_code, name, created_at")
+    .order("name");
+  if (companyFilter) customersQuery = customersQuery.eq("company", companyFilter);
+  if (params.q) customersQuery = customersQuery.ilike("name", `%${params.q}%`);
+
+  const [{ data: customers }, invoices] = await Promise.all([
+    customersQuery,
+    getInvoicesList(supabase, isAdmin, { company: companyFilter }),
+  ]);
+
+  const statsByCustomerId = new Map<
+    string,
+    { count: number; outstandingByCurrency: Map<string, number>; lastActivity: string }
+  >();
+  for (const inv of invoices) {
+    if (!inv.customerRefId) continue;
+    const s = statsByCustomerId.get(inv.customerRefId) || {
+      count: 0,
+      outstandingByCurrency: new Map<string, number>(),
+      lastActivity: inv.createdAt,
+    };
+    s.count += 1;
+    if (inv.balance > 0) {
+      s.outstandingByCurrency.set(inv.currency, (s.outstandingByCurrency.get(inv.currency) || 0) + inv.balance);
+    }
+    if (inv.createdAt > s.lastActivity) s.lastActivity = inv.createdAt;
+    statsByCustomerId.set(inv.customerRefId, s);
+  }
+
+  const rows = (customers ?? []).map((c) => {
+    const s = statsByCustomerId.get(c.id);
+    return {
+      ...c,
+      invoiceCount: s?.count ?? 0,
+      outstanding: s ? Array.from(s.outstandingByCurrency.entries()) : [],
+      lastActivity: s?.lastActivity ?? null,
+    };
+  });
+
+  const hasFilters = Boolean(params.q || params.company);
+
+  return (
+    <>
+      <PageHeader
+        title="Customers"
+        description="Every customer on file, across both companies."
+        actions={
+          <Link href="/generate" className="btn-secondary">
+            + New document
+          </Link>
+        }
+      />
+
+      <div className="panel">
+        <form method="get" style={{ display: "flex", flexWrap: "wrap", gap: 13, alignItems: "end" }}>
+          <div className="field" style={{ width: 220 }}>
+            <label htmlFor="q">Search</label>
+            <input id="q" name="q" placeholder="Customer name" defaultValue={params.q || ""} />
+          </div>
+          <div className="field" style={{ width: 200 }}>
+            <label htmlFor="company">Company</label>
+            <select id="company" name="company" defaultValue={params.company || ""}>
+              <option value="">All</option>
+              {COMPANY_LIST.map((c) => (
+                <option key={c} value={c}>
+                  {BRANDS[c].account}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button type="submit" className="btn-secondary">
+            <FilterIcon />
+            Filter
+          </button>
+          {hasFilters && (
+            <Link href="/customers" className="hint" style={{ marginBottom: 11 }}>
+              Clear
+            </Link>
+          )}
+        </form>
+      </div>
+
+      {rows.length === 0 ? (
+        <EmptyState
+          title="No customers yet"
+          description="Customers are added automatically the first time you generate a document for them — or add one directly from the invoice form."
+        />
+      ) : (
+        <div className="table-wrap">
+          <table className="data">
+            <thead>
+              <tr>
+                <th>Customer</th>
+                <th>Code</th>
+                <th>Company</th>
+                <th>Invoices</th>
+                <th>Outstanding</th>
+                <th>Last activity</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((c) => (
+                <tr key={c.id}>
+                  <td>
+                    <Link href={`/customers/${c.id}`} className="section-link">
+                      {c.name}
+                    </Link>
+                    <div style={{ fontSize: 11, color: "var(--muted)" }}>{c.customer_id}</div>
+                  </td>
+                  <td>{c.customer_code}</td>
+                  <td>{BRANDS[c.company as Company].account}</td>
+                  <td>{c.invoiceCount}</td>
+                  <td>
+                    {c.outstanding.length === 0
+                      ? "—"
+                      : c.outstanding.map(([cur, amt]) => `${cur} ${fmt(amt)}`).join(", ")}
+                  </td>
+                  <td>{c.lastActivity ? new Date(c.lastActivity).toLocaleDateString() : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}

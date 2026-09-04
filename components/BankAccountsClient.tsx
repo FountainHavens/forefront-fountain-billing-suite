@@ -14,7 +14,13 @@ interface BankAccount {
   is_default: boolean;
 }
 
-export default function BankAccountsClient({ accounts }: { accounts: BankAccount[] }) {
+export default function BankAccountsClient({
+  accounts,
+  isAdmin = true,
+}: {
+  accounts: BankAccount[];
+  isAdmin?: boolean;
+}) {
   const router = useRouter();
   const [company, setCompany] = useState<"forefront" | "fountain">("forefront");
   const [bankName, setBankName] = useState("");
@@ -85,6 +91,7 @@ export default function BankAccountsClient({ accounts }: { accounts: BankAccount
 
   return (
     <>
+      {isAdmin && (
       <div className="panel">
         <div className="panel-h">
           <span className="n">—</span>
@@ -143,6 +150,7 @@ export default function BankAccountsClient({ accounts }: { accounts: BankAccount
           </div>
         </form>
       </div>
+      )}
 
       <div className="panel">
         <div className="panel-h">
@@ -161,7 +169,7 @@ export default function BankAccountsClient({ accounts }: { accounts: BankAccount
                   <th>Account name</th>
                   <th>Account number</th>
                   <th>Default</th>
-                  <th></th>
+                  {isAdmin && <th></th>}
                 </tr>
               </thead>
               <tbody>
@@ -176,17 +184,21 @@ export default function BankAccountsClient({ accounts }: { accounts: BankAccount
                         <span className="pill" style={{ background: "var(--soft)", color: "var(--accent-2)" }}>
                           Default
                         </span>
-                      ) : (
+                      ) : isAdmin ? (
                         <button type="button" className="btn-secondary" disabled={busy} onClick={() => handleMakeDefault(a)}>
                           Make default
                         </button>
+                      ) : (
+                        "—"
                       )}
                     </td>
-                    <td>
-                      <button type="button" className="btn-secondary" disabled={busy} onClick={() => handleDelete(a.id)}>
-                        Delete
-                      </button>
-                    </td>
+                    {isAdmin && (
+                      <td>
+                        <button type="button" className="btn-secondary" disabled={busy} onClick={() => handleDelete(a.id)}>
+                          Delete
+                        </button>
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

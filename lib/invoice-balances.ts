@@ -1,22 +1,26 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-export interface OutstandingInvoice {
+export interface InvoiceRow {
   id: string;
   staffId: string;
   company: "forefront" | "fountain";
   number: string;
   customer: string;
+  customerRefId: string | null;
   amount: number;
   currency: string;
   createdAt: string;
   paid: number;
   balance: number;
-  status: "unpaid" | "partly_paid";
+  status: "unpaid" | "partly_paid" | "paid";
   ageDays: number;
   installmentTotal: number | null;
   nextInstallment: { number: number; dueDate: string } | null;
 }
+
+/** @deprecated kept as an alias -- outstanding rows never have status "paid" */
+export type OutstandingInvoice = InvoiceRow;
 
 /**
  * Admins can read every document row directly (RLS: is_admin()), so the
@@ -26,15 +30,20 @@ export interface OutstandingInvoice {
  * invoice_paid_total() RPC instead, which is a security-definer aggregate
  * that returns just a sum, not rows (see migration 0003 for why).
  */
-export async function getOutstandingInvoices(
+export async function getInvoicesList(
   supabase: SupabaseClient,
-  isAdmin: boolean
-): Promise<OutstandingInvoice[]> {
-  const { data: invoices } = await supabase
+  isAdmin: boolean,
+  opts: { company?: string } = {}
+): Promise<InvoiceRow[]> {
+  let invoicesQuery = supabase
     .from("documents")
-    .select("id, staff_id, company, number, customer, amount, currency, created_at")
+    .select("id, staff_id, company, number, customer, customer_ref_id, amount, currency, created_at")
     .eq("doc_type", "invoice")
     .order("created_at", { ascending: false });
+
+  if (opts.company) invoicesQuery = invoicesQuery.eq("company", opts.company);
+
+  const { data: invoices } = await invoicesQuery;
 
   if (!invoices || invoices.length === 0) return [];
 
@@ -78,42 +87,52 @@ export async function getOutstandingInvoices(
 
   const now = Date.now();
 
-  return invoices
-    .map((inv) => {
-      const paid = paidByKey.get(`${inv.company}::${inv.number}`) || 0;
-      const amount = Number(inv.amount);
-      const balance = Math.max(amount - paid, 0);
-      const ageDays = Math.floor((now - new Date(inv.created_at).getTime()) / 86_400_000);
-      const plan = installmentsByInvoiceId.get(inv.id) || [];
+  return invoices.map((inv) => {
+    const paid = paidByKey.get(`${inv.company}::${inv.number}`) || 0;
+    const amount = Number(inv.amount);
+    const balance = Math.max(amount - paid, 0);
+    const ageDays = Math.floor((now - new Date(inv.created_at).getTime()) / 86_400_000);
+    const plan = installmentsByInvoiceId.get(inv.id) || [];
 
-      let nextInstallment: OutstandingInvoice["nextInstallment"] = null;
-      let cumulative = 0;
-      for (const inst of plan) {
-        cumulative += Number(inst.amount);
-        if (paid < cumulative - 0.01) {
-          nextInstallment = { number: inst.installment_number, dueDate: inst.due_date };
-          break;
-        }
+    let nextInstallment: InvoiceRow["nextInstallment"] = null;
+    let cumulative = 0;
+    for (const inst of plan) {
+      cumulative += Number(inst.amount);
+      if (paid < cumulative - 0.01) {
+        nextInstallment = { number: inst.installment_number, dueDate: inst.due_date };
+        break;
       }
+    }
 
-      return {
-        id: inv.id,
-        staffId: inv.staff_id,
-        company: inv.company,
-        number: inv.number,
-        customer: inv.customer,
-        amount,
-        currency: inv.currency,
-        createdAt: inv.created_at,
-        paid,
-        balance,
-        status: (paid > 0 ? "partly_paid" : "unpaid") as OutstandingInvoice["status"],
-        ageDays,
-        installmentTotal: plan.length > 0 ? plan.length : null,
-        nextInstallment,
-      };
-    })
-    .filter((inv) => inv.balance > 0);
+    const status: InvoiceRow["status"] = balance <= 0 ? "paid" : paid > 0 ? "partly_paid" : "unpaid";
+
+    return {
+      id: inv.id,
+      staffId: inv.staff_id,
+      company: inv.company,
+      number: inv.number,
+      customer: inv.customer,
+      customerRefId: inv.customer_ref_id,
+      amount,
+      currency: inv.currency,
+      createdAt: inv.created_at,
+      paid,
+      balance,
+      status,
+      ageDays,
+      installmentTotal: plan.length > 0 ? plan.length : null,
+      nextInstallment,
+    };
+  });
+}
+
+export async function getOutstandingInvoices(
+  supabase: SupabaseClient,
+  isAdmin: boolean,
+  opts: { company?: string } = {}
+): Promise<InvoiceRow[]> {
+  const all = await getInvoicesList(supabase, isAdmin, opts);
+  return all.filter((inv) => inv.balance > 0);
 }
 
 export interface RecentDocument {
@@ -130,12 +149,15 @@ export interface RecentDocument {
 
 export async function getRecentDocuments(
   supabase: SupabaseClient,
-  limit: number
+  limit: number,
+  opts: { company?: string } = {}
 ): Promise<RecentDocument[]> {
-  const { data } = await supabase
+  let query = supabase
     .from("documents")
     .select("id, staff_id, company, doc_type, number, customer, amount, currency, created_at")
     .order("created_at", { ascending: false })
     .limit(limit);
+  if (opts.company) query = query.eq("company", opts.company);
+  const { data } = await query;
   return data ?? [];
 }

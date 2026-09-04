@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { generateDocumentPdf } from "@/lib/generate-document";
 import {
   amountToWords,
-  APP_NAME,
   BRANDS,
   CURRENCIES,
   CURRENCY_CODES,
@@ -17,10 +16,11 @@ import {
   type Currency,
 } from "@/lib/billing-format";
 import type { BillingLineItem } from "@/lib/generator2";
-import Masthead from "@/components/Masthead";
-import NavBar from "@/components/NavBar";
+import PageHeader from "@/components/PageHeader";
 import { DownloadIcon } from "@/components/icons";
 import { createClient } from "@/lib/supabase/client";
+import { companyThemeVars } from "@/lib/company-theme";
+import CustomerSelector, { type SelectedCustomer } from "@/components/CustomerSelector";
 
 type Company = "forefront" | "fountain";
 type DocType = "invoice" | "receipt";
@@ -91,6 +91,8 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
   const [customerId, setCustomerId] = useState("");
   const [customerCode, setCustomerCode] = useState("");
   const [customerName, setCustomerName] = useState("");
+  const [selectedCustomer, setSelectedCustomer] = useState<SelectedCustomer | null>(null);
+  const [customerFallbackName, setCustomerFallbackName] = useState("");
   const [invoiceRef, setInvoiceRef] = useState("");
   const [relationshipManagers, setRelationshipManagers] = useState<RelationshipManagerOption[]>([]);
   const [relationshipManagerId, setRelationshipManagerId] = useState("");
@@ -112,13 +114,48 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
 
   const [status, setStatus] = useState<"idle" | "generating" | "error" | "done">("idle");
   const [error, setError] = useState<string | null>(null);
-  const customerNameRef = useRef<HTMLInputElement>(null);
 
   const isReceipt = docType === "receipt";
   const total = useMemo(
     () => items.reduce((sum, it) => sum + parseAmount(it.rawAmount), 0),
     [items]
   );
+
+  const [invoiceLookup, setInvoiceLookup] = useState<{ total: number; paid: number } | null>(null);
+  useEffect(() => {
+    if (!isReceipt || !invoiceRef.trim()) {
+      setInvoiceLookup(null);
+      return;
+    }
+    let active = true;
+    const supabase = createClient();
+    const handle = setTimeout(async () => {
+      const { data: doc } = await supabase
+        .from("documents")
+        .select("amount")
+        .eq("company", company)
+        .eq("doc_type", "invoice")
+        .eq("number", invoiceRef.trim())
+        .maybeSingle();
+      if (!active) return;
+      if (!doc) {
+        setInvoiceLookup(null);
+        return;
+      }
+      const { data: paid } = await supabase.rpc("invoice_paid_total", {
+        p_company: company,
+        p_invoice_ref: invoiceRef.trim(),
+      });
+      if (!active) return;
+      setInvoiceLookup({ total: Number(doc.amount), paid: Number(paid) || 0 });
+    }, 350);
+    return () => {
+      active = false;
+      clearTimeout(handle);
+    };
+  }, [isReceipt, company, invoiceRef]);
+
+  const isOverpaying = invoiceLookup !== null && total > invoiceLookup.total - invoiceLookup.paid + 0.01;
   const currencySymbol = CURRENCY_SYMBOLS[currency];
   const totalLabel = isReceipt ? "Total Paid" : "Total Due";
   const numberLabel = isReceipt ? "Receipt No." : "Invoice No.";
@@ -189,7 +226,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
     (async () => {
       const { data: doc } = await supabase
         .from("documents")
-        .select("company, number, customer, currency, amount")
+        .select("company, number, customer, customer_ref_id, currency, amount")
         .eq("id", receiptForId)
         .single();
       if (!doc) return;
@@ -202,13 +239,38 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
 
       setCompany(doc.company as Company);
       setDocType("receipt");
-      setCustomerName(doc.customer);
       setInvoiceRef(doc.number);
       setCurrency(doc.currency as Currency);
       setItems([
         { description: `Payment for Invoice #${doc.number}`, rawAmount: balance ? String(balance) : "" },
         { description: "", rawAmount: "" },
       ]);
+
+      if (doc.customer_ref_id) {
+        const { data: cust } = await supabase
+          .from("customers")
+          .select("id, name, customer_id, customer_code")
+          .eq("id", doc.customer_ref_id)
+          .single();
+        if (cust) {
+          const picked: SelectedCustomer = {
+            id: cust.id,
+            name: cust.name,
+            customerId: cust.customer_id,
+            customerCode: cust.customer_code,
+          };
+          setSelectedCustomer(picked);
+          setCustomerName(picked.name);
+          setCustomerId(picked.customerId);
+          setCustomerCode(picked.customerCode);
+          return;
+        }
+      }
+      // Legacy invoice with no linked customer record -- fall back to the
+      // free-text name it was raised under; the picker still requires a
+      // real customer to be searched/created before this receipt can link one.
+      setCustomerName(doc.customer);
+      setCustomerFallbackName(doc.customer);
     })();
   }, [receiptForId]);
 
@@ -226,8 +288,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
     setError(null);
 
     if (!customerName.trim()) {
-      setError("Enter the customer's name to generate the document.");
-      customerNameRef.current?.focus();
+      setError("Search or add a customer before generating the document.");
       return;
     }
     if (!items.some((it) => parseAmount(it.rawAmount) > 0)) {
@@ -275,6 +336,23 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
       });
       downloadBlob(bytes, outName);
 
+      const supabaseForUpload = createClient();
+      const {
+        data: { user },
+      } = await supabaseForUpload.auth.getUser();
+
+      let pdfPath: string | null = null;
+      if (user) {
+        const storagePath = `${user.id}/${company}/${docType}/${outName}`;
+        const { error: uploadError } = await supabaseForUpload.storage
+          .from("documents")
+          .upload(storagePath, new Blob([new Uint8Array(bytes)], { type: "application/pdf" }), {
+            contentType: "application/pdf",
+            upsert: true,
+          });
+        if (!uploadError) pdfPath = storagePath;
+      }
+
       const res = await fetch("/api/documents", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -283,9 +361,13 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
           doc_type: docType,
           number: number.trim(),
           customer: customerName.trim(),
+          customer_ref_id: selectedCustomer?.id ?? null,
           amount: total,
           currency,
           invoice_ref: isReceipt ? invoiceRef.trim() || null : null,
+          payment_method: isReceipt ? paymentMethod : null,
+          relationship_manager_id: isReceipt ? relationshipManagerId || null : null,
+          pdf_path: pdfPath,
         }),
       });
 
@@ -314,12 +396,30 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
     }
   }
 
+  function handleCompanyChange(next: Company) {
+    setCompany(next);
+    // Customers are company-scoped -- a customer picked for one company
+    // shouldn't silently carry over when switching to the other.
+    setSelectedCustomer(null);
+    setCustomerFallbackName("");
+    setCustomerId("");
+    setCustomerCode("");
+    setCustomerName("");
+  }
+
+  function handleCustomerSelect(customer: SelectedCustomer | null) {
+    setSelectedCustomer(customer);
+    setCustomerFallbackName("");
+    setCustomerId(customer?.customerId ?? "");
+    setCustomerCode(customer?.customerCode ?? "");
+    setCustomerName(customer?.name ?? "");
+  }
+
   return (
-    <div className={`theme ${company === "fountain" ? "fh" : ""}`}>
-      <Masthead
-        title={APP_NAME}
-        subtitle={`${BRANDS[company].name} · enter the details, download the branded PDF.`}
-        nav={<NavBar role={role} />}
+    <div className="theme" style={companyThemeVars(company)}>
+      <PageHeader
+        title="Generate a document"
+        description={`${BRANDS[company].name} · enter the details, download the branded PDF.`}
       />
       <main className="wrap">
         <section>
@@ -329,7 +429,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
                 type="button"
                 className="co"
                 aria-pressed={company === "forefront"}
-                onClick={() => setCompany("forefront")}
+                onClick={() => handleCompanyChange("forefront")}
               >
                 <span className="plate plate-ff">
                   <span className="pw">FOREFRONT</span>
@@ -343,7 +443,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
                 type="button"
                 className="co"
                 aria-pressed={company === "fountain"}
-                onClick={() => setCompany("fountain")}
+                onClick={() => handleCompanyChange("fountain")}
               >
                 <span className="plate plate-fh">
                   <span className="pw">FOUNTAIN HAVENS</span>
@@ -396,35 +496,13 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
                 <span className="n">02</span>
                 <h2>Customer</h2>
               </div>
-              <div className="grid2">
-                <div className="field">
-                  <label htmlFor="customerId">Customer ID</label>
-                  <input
-                    id="customerId"
-                    placeholder="CUS-00000"
-                    value={customerId}
-                    onChange={(e) => setCustomerId(e.target.value)}
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="customerCode">Customer code</label>
-                  <input
-                    id="customerCode"
-                    value={customerCode}
-                    onChange={(e) => setCustomerCode(e.target.value)}
-                  />
-                </div>
-                <div className="field">
-                  <label htmlFor="customerName">Customer&apos;s name</label>
-                  <input
-                    id="customerName"
-                    ref={customerNameRef}
-                    placeholder="Full name"
-                    value={customerName}
-                    onChange={(e) => setCustomerName(e.target.value)}
-                  />
-                </div>
-              </div>
+              <CustomerSelector
+                company={company}
+                selected={selectedCustomer}
+                fallbackName={customerFallbackName}
+                onSelect={handleCustomerSelect}
+              />
+              {!selectedCustomer && <p className="hint">Search an existing customer, or add a new one.</p>}
             </div>
 
             {isReceipt && (
@@ -525,6 +603,44 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
                   {currencySymbol} {fmt(total)}
                 </span>
               </div>
+
+              {isReceipt && invoiceLookup && (
+                <div style={{ marginTop: 14 }}>
+                  <div className="outstanding-rows">
+                    <div className="outstanding-row">
+                      <span className="outstanding-row-name">Invoice total</span>
+                      <span className="outstanding-row-value">
+                        {currencySymbol} {fmt(invoiceLookup.total)}
+                      </span>
+                    </div>
+                    <div className="outstanding-row">
+                      <span className="outstanding-row-name">Paid so far</span>
+                      <span className="outstanding-row-value">
+                        {currencySymbol} {fmt(invoiceLookup.paid)}
+                      </span>
+                    </div>
+                    <div className="outstanding-row">
+                      <span className="outstanding-row-name">This payment</span>
+                      <span className="outstanding-row-value">
+                        {currencySymbol} {fmt(total)}
+                      </span>
+                    </div>
+                    <div className="outstanding-row">
+                      <span className="outstanding-row-name">Remaining</span>
+                      <span className="outstanding-row-value">
+                        {currencySymbol} {fmt(Math.max(invoiceLookup.total - invoiceLookup.paid - total, 0))}
+                      </span>
+                    </div>
+                  </div>
+                  {isOverpaying && (
+                    <p className="err" style={{ display: "block", marginTop: 10 }}>
+                      This payment is more than the {currencySymbol} {fmt(Math.max(invoiceLookup.total - invoiceLookup.paid, 0))}{" "}
+                      remaining on this invoice. Double check the amount before generating.
+                    </p>
+                  )}
+                </div>
+              )}
+
               <div className="field" style={{ marginTop: 12 }}>
                 <label htmlFor="amountWords">Amount in words</label>
                 <input

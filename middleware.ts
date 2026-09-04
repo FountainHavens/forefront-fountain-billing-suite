@@ -30,8 +30,8 @@ export async function middleware(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const { pathname } = request.nextUrl;
-  const isProtected =
-    pathname === "/" || pathname.startsWith("/generate") || pathname.startsWith("/admin");
+  const PROTECTED_PREFIXES = ["/generate", "/admin", "/invoices", "/receipts", "/customers", "/bank-accounts"];
+  const isProtected = pathname === "/" || PROTECTED_PREFIXES.some((p) => pathname.startsWith(p));
 
   if (isProtected && !user) {
     const url = request.nextUrl.clone();

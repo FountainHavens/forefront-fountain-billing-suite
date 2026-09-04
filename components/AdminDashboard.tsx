@@ -1,13 +1,42 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import Link from "next/link";
 import { getOutstandingInvoices, getRecentDocuments } from "@/lib/invoice-balances";
-import { BRANDS, CURRENCY_SYMBOLS, fmt, type Currency } from "@/lib/billing-format";
+import { BRANDS, COMPANY_LIST, CURRENCY_SYMBOLS, fmt, type Company, type Currency } from "@/lib/billing-format";
+import StatusPill from "./StatusPill";
 
-export default async function AdminDashboard({ supabase }: { supabase: SupabaseClient }) {
-  const [recentDocs, outstanding, { data: profiles }] = await Promise.all([
-    getRecentDocuments(supabase, 5),
-    getOutstandingInvoices(supabase, true),
+function startOfMonthISO(): string {
+  const d = new Date();
+  return new Date(d.getFullYear(), d.getMonth(), 1).toISOString();
+}
+
+export default async function AdminDashboard({
+  supabase,
+  company,
+}: {
+  supabase: SupabaseClient;
+  company?: string;
+}) {
+  let invoicesThisMonthQuery = supabase
+    .from("documents")
+    .select("id", { count: "exact", head: true })
+    .eq("doc_type", "invoice")
+    .gte("created_at", startOfMonthISO());
+  let receiptsThisMonthQuery = supabase
+    .from("documents")
+    .select("id", { count: "exact", head: true })
+    .eq("doc_type", "receipt")
+    .gte("created_at", startOfMonthISO());
+  if (company) {
+    invoicesThisMonthQuery = invoicesThisMonthQuery.eq("company", company);
+    receiptsThisMonthQuery = receiptsThisMonthQuery.eq("company", company);
+  }
+
+  const [recentDocs, outstanding, { data: profiles }, invoicesThisMonth, receiptsThisMonth] = await Promise.all([
+    getRecentDocuments(supabase, 5, { company }),
+    getOutstandingInvoices(supabase, true, { company }),
     supabase.from("profiles").select("id, full_name"),
+    invoicesThisMonthQuery,
+    receiptsThisMonthQuery,
   ]);
 
   const nameById = new Map((profiles ?? []).map((p) => [p.id, p.full_name]));
@@ -20,39 +49,56 @@ export default async function AdminDashboard({ supabase }: { supabase: SupabaseC
     totalsByCompanyCurrency.set(key, (totalsByCompanyCurrency.get(key) || 0) + inv.balance);
   }
 
-  const companies: ("forefront" | "fountain")[] = ["forefront", "fountain"];
+  const companiesToShow: Company[] = company ? [company as Company] : COMPANY_LIST;
 
   return (
     <div className="wrap" style={{ gridTemplateColumns: "1fr" }}>
       <section>
         <div className="stat-row">
-          {companies.map((company) => {
-            const entries = Array.from(totalsByCompanyCurrency.entries()).filter(([key]) =>
-              key.startsWith(`${company}::`)
-            );
-            return (
-              <div className="stat-tile" key={company}>
-                <div className="label">{BRANDS[company].account} — outstanding</div>
-                {entries.length === 0 ? (
-                  <div className="value" style={{ fontSize: 15 }}>
-                    None
-                  </div>
-                ) : (
-                  entries.map(([key, total]) => {
-                    const currency = key.split("::")[1] as Currency;
-                    return (
-                      <div className="value" style={{ fontSize: 18 }} key={key}>
-                        {CURRENCY_SYMBOLS[currency] || currency} {fmt(total)}
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            );
-          })}
+          <div className="stat-tile">
+            <div className="label">Invoices this month</div>
+            <div className="value">{invoicesThisMonth.count ?? 0}</div>
+          </div>
+          <div className="stat-tile">
+            <div className="label">Receipts this month</div>
+            <div className="value">{receiptsThisMonth.count ?? 0}</div>
+          </div>
           <div className="stat-tile">
             <div className="label">Outstanding invoices</div>
             <div className="value">{outstanding.length}</div>
+          </div>
+        </div>
+
+        <div className="panel">
+          <div className="panel-h">
+            <span className="n">—</span>
+            <h2>Outstanding</h2>
+          </div>
+          <div className="outstanding-rows">
+            {companiesToShow.map((c) => {
+              const entries = Array.from(totalsByCompanyCurrency.entries()).filter(([key]) =>
+                key.startsWith(`${c}::`)
+              );
+              return (
+                <div className="outstanding-row" key={c}>
+                  <span className="outstanding-row-name">{BRANDS[c].account}</span>
+                  <span className="outstanding-row-value">
+                    {entries.length === 0 ? (
+                      <span style={{ color: "var(--muted)", fontWeight: 500 }}>None</span>
+                    ) : (
+                      entries.map(([key, total]) => {
+                        const currency = key.split("::")[1] as Currency;
+                        return (
+                          <span key={key} style={{ marginLeft: 12 }}>
+                            {CURRENCY_SYMBOLS[currency] || currency} {fmt(total)}
+                          </span>
+                        );
+                      })
+                    )}
+                  </span>
+                </div>
+              );
+            })}
           </div>
         </div>
 
@@ -105,9 +151,7 @@ export default async function AdminDashboard({ supabase }: { supabase: SupabaseC
                       </td>
                       <td>{inv.ageDays}d</td>
                       <td>
-                        <span className={inv.status === "unpaid" ? "pill pill-unpaid" : "pill pill-partly"}>
-                          {inv.status === "unpaid" ? "Unpaid" : "Partly paid"}
-                        </span>
+                        <StatusPill status={inv.status} />
                       </td>
                       <td style={{ fontSize: 11.5, color: "var(--muted)" }}>
                         {inv.nextInstallment
@@ -153,7 +197,7 @@ export default async function AdminDashboard({ supabase }: { supabase: SupabaseC
                   {recentDocs.map((d) => (
                     <tr key={d.id}>
                       <td>{new Date(d.created_at).toLocaleString()}</td>
-                      <td>{BRANDS[d.company as "forefront" | "fountain"].account}</td>
+                      <td>{BRANDS[d.company as Company].account}</td>
                       <td style={{ textTransform: "capitalize" }}>{d.doc_type}</td>
                       <td>{d.number}</td>
                       <td>{d.customer}</td>

@@ -32,7 +32,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
 
-  const { company, doc_type, number, customer, amount, currency, invoice_ref } = body;
+  const {
+    company,
+    doc_type,
+    number,
+    customer,
+    customer_ref_id,
+    amount,
+    currency,
+    invoice_ref,
+    payment_method,
+    relationship_manager_id,
+    pdf_path,
+  } = body;
+
+  const isOptionalString = (v: unknown) => v === null || v === undefined || typeof v === "string";
 
   if (
     !COMPANIES.has(company) ||
@@ -45,7 +59,11 @@ export async function POST(request: Request) {
     typeof amount !== "number" ||
     !Number.isFinite(amount) ||
     amount < 0 ||
-    (invoice_ref !== null && invoice_ref !== undefined && typeof invoice_ref !== "string")
+    !isOptionalString(invoice_ref) ||
+    !isOptionalString(customer_ref_id) ||
+    !isOptionalString(payment_method) ||
+    !isOptionalString(relationship_manager_id) ||
+    !isOptionalString(pdf_path)
   ) {
     return NextResponse.json({ error: "Invalid document fields" }, { status: 400 });
   }
@@ -58,9 +76,13 @@ export async function POST(request: Request) {
       doc_type,
       number,
       customer,
+      customer_ref_id: customer_ref_id || null,
       amount,
       currency,
       invoice_ref: invoice_ref || null,
+      payment_method: payment_method || null,
+      relationship_manager_id: relationship_manager_id || null,
+      pdf_path: pdf_path || null,
     })
     .select("id")
     .single();

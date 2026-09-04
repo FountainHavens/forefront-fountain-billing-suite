@@ -27,7 +27,18 @@ export const CURRENCY_SYMBOLS: Record<Currency, string> = Object.fromEntries(
 
 export const BRANDS: Record<
   "forefront" | "fountain",
-  { name: string; file: string; account: string; invPrefix: string; rctPrefix: string }
+  {
+    name: string;
+    file: string;
+    account: string;
+    invPrefix: string;
+    rctPrefix: string;
+    initials: string;
+    deep: string;
+    accent: string;
+    accent2: string;
+    soft: string;
+  }
 > = {
   forefront: {
     name: "Forefront Development",
@@ -35,6 +46,11 @@ export const BRANDS: Record<
     account: "Forefront Development Ltd",
     invPrefix: "FD-",
     rctPrefix: "RCT-",
+    initials: "FD",
+    deep: "#101b3d",
+    accent: "#1fa14d",
+    accent2: "#178040",
+    soft: "rgba(31, 161, 77, 0.13)",
   },
   fountain: {
     name: "Fountain Havens",
@@ -42,8 +58,16 @@ export const BRANDS: Record<
     account: "Fountain Havens Ltd",
     invPrefix: "FH-",
     rctPrefix: "RCT-",
+    initials: "FH",
+    deep: "#0a0a52",
+    accent: "#c6952a",
+    accent2: "#a87f1e",
+    soft: "rgba(198, 149, 42, 0.15)",
   },
 };
+
+export type Company = keyof typeof BRANDS;
+export const COMPANY_LIST = Object.keys(BRANDS) as Company[];
 
 const ONES = [
   "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",

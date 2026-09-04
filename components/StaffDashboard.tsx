@@ -2,25 +2,39 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import Link from "next/link";
 import { getOutstandingInvoices, getRecentDocuments } from "@/lib/invoice-balances";
 import { BRANDS, CURRENCY_SYMBOLS, fmt, type Currency } from "@/lib/billing-format";
+import StatusPill from "./StatusPill";
 
 function startOfMonthISO(): string {
   const d = new Date();
   return new Date(d.getFullYear(), d.getMonth(), 1).toISOString();
 }
 
-export default async function StaffDashboard({ supabase }: { supabase: SupabaseClient }) {
+export default async function StaffDashboard({
+  supabase,
+  company,
+}: {
+  supabase: SupabaseClient;
+  company?: string;
+}) {
+  let docsThisMonthQuery = supabase
+    .from("documents")
+    .select("id", { count: "exact", head: true })
+    .gte("created_at", startOfMonthISO());
+  let invoicesThisMonthQuery = supabase
+    .from("documents")
+    .select("id", { count: "exact", head: true })
+    .eq("doc_type", "invoice")
+    .gte("created_at", startOfMonthISO());
+  if (company) {
+    docsThisMonthQuery = docsThisMonthQuery.eq("company", company);
+    invoicesThisMonthQuery = invoicesThisMonthQuery.eq("company", company);
+  }
+
   const [recentDocs, outstanding, docsThisMonth, invoicesThisMonth] = await Promise.all([
-    getRecentDocuments(supabase, 5),
-    getOutstandingInvoices(supabase, false),
-    supabase
-      .from("documents")
-      .select("id", { count: "exact", head: true })
-      .gte("created_at", startOfMonthISO()),
-    supabase
-      .from("documents")
-      .select("id", { count: "exact", head: true })
-      .eq("doc_type", "invoice")
-      .gte("created_at", startOfMonthISO()),
+    getRecentDocuments(supabase, 5, { company }),
+    getOutstandingInvoices(supabase, false, { company }),
+    docsThisMonthQuery,
+    invoicesThisMonthQuery,
   ]);
 
   return (
@@ -78,9 +92,7 @@ export default async function StaffDashboard({ supabase }: { supabase: SupabaseC
                       </td>
                       <td>{inv.ageDays}d</td>
                       <td>
-                        <span className={inv.status === "unpaid" ? "pill pill-unpaid" : "pill pill-partly"}>
-                          {inv.status === "unpaid" ? "Unpaid" : "Partly paid"}
-                        </span>
+                        <StatusPill status={inv.status} />
                       </td>
                       <td style={{ fontSize: 11.5, color: "var(--muted)" }}>
                         {inv.nextInstallment
