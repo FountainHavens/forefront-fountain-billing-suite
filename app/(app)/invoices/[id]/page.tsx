@@ -79,7 +79,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
         <StatusPill status={status} />
         <span className="hint" style={{ marginTop: 0 }}>
           Raised {new Date(doc.created_at).toLocaleDateString()} by {staffProfile?.full_name || "—"}
-          {unit && ` · Unit ${unit.unit_code}${unit.unit_type ? ` (${unit.unit_type})` : ""}`}
+          {unit && ` · Project Code ${unit.unit_code}${unit.unit_type ? ` (${unit.unit_type})` : ""}`}
         </span>
       </div>
 

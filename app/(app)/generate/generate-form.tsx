@@ -557,7 +557,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
 
               {selectedCustomer && customerUnits.length > 0 && (
                 <div className="field" style={{ marginTop: 12 }}>
-                  <label htmlFor="unit">Unit</label>
+                  <label htmlFor="unit">Project Code</label>
                   <select id="unit" value={selectedUnitId} onChange={(e) => setSelectedUnitId(e.target.value)}>
                     {customerUnits.length > 1 && <option value="">— Select a unit —</option>}
                     {customerUnits.map((u) => (

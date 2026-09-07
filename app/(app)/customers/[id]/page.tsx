@@ -81,7 +81,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
       <div className="panel">
         <div className="panel-h">
           <span className="n">—</span>
-          <h2>Units</h2>
+          <h2>Project Codes</h2>
         </div>
         {(units ?? []).length === 0 ? (
           <p className="empty-note">No units on file for this customer.</p>

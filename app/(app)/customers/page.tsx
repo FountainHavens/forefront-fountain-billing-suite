@@ -149,9 +149,9 @@ export default async function CustomersPage({
             <thead>
               <tr>
                 <th>Customer</th>
-                <th>Code</th>
+                <th>Customer Code</th>
                 <th>Company</th>
-                <th>Unit(s)</th>
+                <th>Project Code(s)</th>
                 <th>Invoices</th>
                 <th>Outstanding</th>
                 <th>Last activity</th>
