@@ -28,15 +28,26 @@ export default async function CustomersPage({
 
   const cookieStore = await cookies();
   const workspaceCompany = cookieStore.get("selected_company")?.value;
+  // "company" is only present in params once the on-page filter form has been
+  // submitted -- distinguish "submitted with All selected" (present, empty)
+  // from "never touched" (absent, so fall back to the sidebar's workspace company).
   const companyFilter =
-    params.company || (workspaceCompany && workspaceCompany !== "all" ? workspaceCompany : undefined);
+    "company" in params
+      ? params.company || undefined
+      : workspaceCompany && workspaceCompany !== "all"
+        ? workspaceCompany
+        : undefined;
 
   let customersQuery = supabase
     .from("customers")
     .select("id, company, customer_id, customer_code, name, created_at")
     .order("name");
   if (companyFilter) customersQuery = customersQuery.eq("company", companyFilter);
-  if (params.q) customersQuery = customersQuery.ilike("name", `%${params.q}%`);
+  if (params.q) {
+    customersQuery = customersQuery.or(
+      `name.ilike.%${params.q}%,customer_id.ilike.%${params.q}%,customer_code.ilike.%${params.q}%`
+    );
+  }
 
   const [{ data: customers }, invoices] = await Promise.all([
     customersQuery,
@@ -90,7 +101,7 @@ export default async function CustomersPage({
         <form method="get" style={{ display: "flex", flexWrap: "wrap", gap: 13, alignItems: "end" }}>
           <div className="field" style={{ width: 220 }}>
             <label htmlFor="q">Search</label>
-            <input id="q" name="q" placeholder="Customer name" defaultValue={params.q || ""} />
+            <input id="q" name="q" placeholder="Name or customer ID" defaultValue={params.q || ""} />
           </div>
           <div className="field" style={{ width: 200 }}>
             <label htmlFor="company">Company</label>

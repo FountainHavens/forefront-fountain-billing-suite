@@ -19,8 +19,15 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
 
   const cookieStore = await cookies();
   const workspaceCompany = cookieStore.get("selected_company")?.value;
+  // "company" is only present in params once the on-page filter form has been
+  // submitted -- distinguish "submitted with All selected" (present, empty)
+  // from "never touched" (absent, so fall back to the sidebar's workspace company).
   const companyFilter =
-    params.company || (workspaceCompany && workspaceCompany !== "all" ? workspaceCompany : undefined);
+    "company" in params
+      ? params.company || undefined
+      : workspaceCompany && workspaceCompany !== "all"
+        ? workspaceCompany
+        : undefined;
 
   let query = supabase
     .from("documents")
