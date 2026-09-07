@@ -99,6 +99,9 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
   const [customerUnits, setCustomerUnits] = useState<UnitOption[]>([]);
   const [selectedUnitId, setSelectedUnitId] = useState("");
   const [receiptForUnitId, setReceiptForUnitId] = useState<string | null>(null);
+  const [newProjectCodeInput, setNewProjectCodeInput] = useState("");
+  const [addingUnit, setAddingUnit] = useState(false);
+  const [addUnitError, setAddUnitError] = useState<string | null>(null);
   const [invoiceRef, setInvoiceRef] = useState("");
   const [relationshipManagers, setRelationshipManagers] = useState<RelationshipManagerOption[]>([]);
   const [relationshipManagerId, setRelationshipManagerId] = useState("");
@@ -338,8 +341,12 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
       setError("Search or add a customer before generating the document.");
       return;
     }
-    if (customerUnits.length > 1 && !selectedUnitId) {
-      setError("Select which unit this document is for.");
+    if (!selectedUnitId) {
+      setError(
+        customerUnits.length === 0
+          ? "Add a project code for this customer before generating the document."
+          : "Select which unit this document is for."
+      );
       return;
     }
     if (!numberAuto && !number.trim()) {
@@ -486,6 +493,37 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
     setCustomerId(customer?.customerId ?? "");
     setCustomerCode(customer?.customerCode ?? "");
     setCustomerName(customer?.name ?? "");
+    setNewProjectCodeInput("");
+    setAddUnitError(null);
+  }
+
+  async function handleAddProjectCode() {
+    if (!selectedCustomer || !newProjectCodeInput.trim()) return;
+    setAddingUnit(true);
+    setAddUnitError(null);
+    const supabase = createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    const { data, error: unitError } = await supabase
+      .from("units")
+      .insert({
+        company,
+        customer_id: selectedCustomer.id,
+        unit_code: newProjectCodeInput.trim(),
+        created_by: user!.id,
+      })
+      .select("id, unit_code, unit_type")
+      .single();
+    setAddingUnit(false);
+    if (unitError || !data) {
+      setAddUnitError(unitError?.message || "Could not save the project code.");
+      return;
+    }
+    const unit: UnitOption = { id: data.id, unitCode: data.unit_code, unitType: data.unit_type };
+    setCustomerUnits((prev) => [...prev, unit]);
+    setSelectedUnitId(unit.id);
+    setNewProjectCodeInput("");
   }
 
   return (
@@ -594,6 +632,36 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
                     {customerUnits.length > 1
                       ? "This customer owns multiple units — pick which one this document is for."
                       : "The customer code printed on the document comes from this unit."}
+                  </p>
+                </div>
+              )}
+
+              {selectedCustomer && customerUnits.length === 0 && (
+                <div className="field" style={{ marginTop: 12 }}>
+                  <label htmlFor="newProjectCode">Project Code</label>
+                  <input
+                    id="newProjectCode"
+                    placeholder="e.g. TRT-006"
+                    value={newProjectCodeInput}
+                    onChange={(e) => setNewProjectCodeInput(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    style={{ marginTop: 8 }}
+                    disabled={addingUnit || !newProjectCodeInput.trim()}
+                    onClick={handleAddProjectCode}
+                  >
+                    {addingUnit ? "Adding…" : "Add project code"}
+                  </button>
+                  {addUnitError && (
+                    <p className="err" style={{ display: "block" }}>
+                      {addUnitError}
+                    </p>
+                  )}
+                  <p className="hint">
+                    This customer has no project code on file yet — add one before generating a document for them.
+                    It won&apos;t be assigned automatically.
                   </p>
                 </div>
               )}

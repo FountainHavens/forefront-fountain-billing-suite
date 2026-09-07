@@ -998,16 +998,19 @@ table.data tbody tr:hover td:first-child {
 }
 .cust-picker-create {
   display: flex;
+  flex-direction: column;
   gap: 8px;
   padding: 8px 6px 4px;
 }
 .cust-picker-create input {
-  flex: 1;
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 8px 10px;
   font: inherit;
   font-size: 13px;
+}
+.cust-picker-create button {
+  align-self: flex-start;
 }
 .cust-picked {
   display: flex;

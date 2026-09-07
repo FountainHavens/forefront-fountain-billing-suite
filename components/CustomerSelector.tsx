@@ -27,6 +27,7 @@ export default function CustomerSelector({
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
+  const [newProjectCode, setNewProjectCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -77,6 +78,10 @@ export default function CustomerSelector({
 
   async function handleCreate() {
     if (!newName.trim()) return;
+    if (!newProjectCode.trim()) {
+      setError("Enter a project code for this customer -- it can't be left blank or assigned automatically.");
+      return;
+    }
     setBusy(true);
     setError(null);
     const supabase = createClient();
@@ -88,11 +93,24 @@ export default function CustomerSelector({
       .insert({ company, name: newName.trim(), created_by: user!.id })
       .select("id, name, customer_id, customer_code")
       .single();
-    setBusy(false);
     if (insertError || !data) {
+      setBusy(false);
       setError(insertError?.message || "Could not create customer.");
       return;
     }
+
+    const { error: unitError } = await supabase.from("units").insert({
+      company,
+      customer_id: data.id,
+      unit_code: newProjectCode.trim(),
+      created_by: user!.id,
+    });
+    setBusy(false);
+    if (unitError) {
+      setError(`Customer created, but the project code could not be saved: ${unitError.message}`);
+      return;
+    }
+
     const picked: SelectedCustomer = {
       id: data.id,
       name: data.name,
@@ -103,6 +121,7 @@ export default function CustomerSelector({
     onSelect(picked);
     setCreating(false);
     setNewName("");
+    setNewProjectCode("");
     setQuery("");
     setOpen(false);
   }
@@ -172,6 +191,12 @@ export default function CustomerSelector({
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
                 autoFocus
+              />
+              <input
+                type="text"
+                placeholder="Project code (required)"
+                value={newProjectCode}
+                onChange={(e) => setNewProjectCode(e.target.value)}
               />
               <button type="button" className="btn-secondary" disabled={busy} onClick={handleCreate}>
                 {busy ? "Adding…" : "Add"}
