@@ -3,6 +3,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import PageHeader from "@/components/PageHeader";
 import StatusPill from "@/components/StatusPill";
+import CustomerEditClient from "@/components/CustomerEditClient";
 import { BRANDS, CURRENCY_SYMBOLS, fmt, type Company, type Currency } from "@/lib/billing-format";
 import { getInvoicesList } from "@/lib/invoice-balances";
 
@@ -18,7 +19,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
 
   const { data: customer } = await supabase
     .from("customers")
-    .select("id, company, customer_id, customer_code, name, created_at")
+    .select("id, company, customer_id, customer_code, name, also_known_as, phone, email, created_at")
     .eq("id", id)
     .single();
 
@@ -52,6 +53,8 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
         title={customer.name}
         description={`${customer.customer_id} · ${customer.customer_code} · ${BRANDS[customer.company as Company].account}`}
       />
+
+      <CustomerEditClient customer={customer} isAdmin={isAdmin} />
 
       <div className="panel">
         <div className="panel-h">
