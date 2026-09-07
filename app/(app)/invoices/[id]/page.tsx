@@ -13,7 +13,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
   const { data: doc } = await supabase
     .from("documents")
     .select(
-      "id, company, number, customer, amount, currency, created_at, pdf_path, staff_id"
+      "id, company, number, customer, amount, currency, created_at, pdf_path, staff_id, unit_id"
     )
     .eq("id", id)
     .eq("doc_type", "invoice")
@@ -21,7 +21,8 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
 
   if (!doc) notFound();
 
-  const [{ data: paid }, { data: receipts }, { data: installments }, { data: staffProfile }] = await Promise.all([
+  const [{ data: paid }, { data: receipts }, { data: installments }, { data: staffProfile }, { data: unit }] =
+    await Promise.all([
     supabase.rpc("invoice_paid_total", { p_company: doc.company, p_invoice_ref: doc.number }),
     supabase
       .from("documents")
@@ -36,6 +37,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
       .eq("invoice_id", doc.id)
       .order("installment_number", { ascending: true }),
     supabase.from("profiles").select("full_name").eq("id", doc.staff_id).single(),
+    supabase.from("units").select("unit_code, unit_type").eq("id", doc.unit_id ?? "").maybeSingle(),
   ]);
 
   const paidTotal = Number(paid) || 0;
@@ -73,10 +75,11 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
         }
       />
 
-      <div className="panel" style={{ display: "flex", alignItems: "center", gap: 14 }}>
+      <div className="panel" style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
         <StatusPill status={status} />
         <span className="hint" style={{ marginTop: 0 }}>
           Raised {new Date(doc.created_at).toLocaleDateString()} by {staffProfile?.full_name || "—"}
+          {unit && ` · Unit ${unit.unit_code}${unit.unit_type ? ` (${unit.unit_type})` : ""}`}
         </span>
       </div>
 

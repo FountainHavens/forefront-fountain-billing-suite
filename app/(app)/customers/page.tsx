@@ -49,10 +49,21 @@ export default async function CustomersPage({
     );
   }
 
-  const [{ data: customers }, invoices] = await Promise.all([
+  let unitsQuery = supabase.from("units").select("customer_id, unit_code");
+  if (companyFilter) unitsQuery = unitsQuery.eq("company", companyFilter);
+
+  const [{ data: customers }, invoices, { data: units }] = await Promise.all([
     customersQuery,
     getInvoicesList(supabase, isAdmin, { company: companyFilter }),
+    unitsQuery,
   ]);
+
+  const unitCodesByCustomerId = new Map<string, string[]>();
+  for (const u of units ?? []) {
+    const list = unitCodesByCustomerId.get(u.customer_id) || [];
+    list.push(u.unit_code);
+    unitCodesByCustomerId.set(u.customer_id, list);
+  }
 
   const statsByCustomerId = new Map<
     string,
@@ -80,6 +91,7 @@ export default async function CustomersPage({
       invoiceCount: s?.count ?? 0,
       outstanding: s ? Array.from(s.outstandingByCurrency.entries()) : [],
       lastActivity: s?.lastActivity ?? null,
+      units: unitCodesByCustomerId.get(c.id) ?? [],
     };
   });
 
@@ -139,6 +151,7 @@ export default async function CustomersPage({
                 <th>Customer</th>
                 <th>Code</th>
                 <th>Company</th>
+                <th>Unit(s)</th>
                 <th>Invoices</th>
                 <th>Outstanding</th>
                 <th>Last activity</th>
@@ -155,6 +168,7 @@ export default async function CustomersPage({
                   </td>
                   <td>{c.customer_code}</td>
                   <td>{BRANDS[c.company as Company].account}</td>
+                  <td>{c.units.length === 0 ? "—" : c.units.join(", ")}</td>
                   <td>{c.invoiceCount}</td>
                   <td>
                     {c.outstanding.length === 0

@@ -44,6 +44,12 @@ interface RelationshipManagerOption {
   name: string;
 }
 
+interface UnitOption {
+  id: string;
+  unitCode: string;
+  unitType: string | null;
+}
+
 function maxItemsFor(type: DocType): number {
   return type === "receipt" ? 2 : 3;
 }
@@ -93,6 +99,9 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
   const [customerName, setCustomerName] = useState("");
   const [selectedCustomer, setSelectedCustomer] = useState<SelectedCustomer | null>(null);
   const [customerFallbackName, setCustomerFallbackName] = useState("");
+  const [customerUnits, setCustomerUnits] = useState<UnitOption[]>([]);
+  const [selectedUnitId, setSelectedUnitId] = useState("");
+  const [receiptForUnitId, setReceiptForUnitId] = useState<string | null>(null);
   const [invoiceRef, setInvoiceRef] = useState("");
   const [relationshipManagers, setRelationshipManagers] = useState<RelationshipManagerOption[]>([]);
   const [relationshipManagerId, setRelationshipManagerId] = useState("");
@@ -216,6 +225,42 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [company, bankAccounts]);
 
+  // A customer may own more than one unit -- the printed "customer code"
+  // should be the specific unit's code, not just the customer's own ID, so
+  // staff pick which unit this document is for whenever there's more than one.
+  useEffect(() => {
+    if (!selectedCustomer) {
+      setCustomerUnits([]);
+      setSelectedUnitId("");
+      return;
+    }
+    let active = true;
+    const supabase = createClient();
+    supabase
+      .from("units")
+      .select("id, unit_code, unit_type")
+      .eq("customer_id", selectedCustomer.id)
+      .order("unit_code")
+      .then(({ data }) => {
+        if (!active) return;
+        const units = (data ?? []).map((u) => ({ id: u.id, unitCode: u.unit_code, unitType: u.unit_type }));
+        setCustomerUnits(units);
+        const preselect =
+          receiptForUnitId && units.some((u) => u.id === receiptForUnitId)
+            ? receiptForUnitId
+            : units.length === 1
+              ? units[0].id
+              : "";
+        setSelectedUnitId(preselect);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedCustomer, receiptForUnitId]);
+
+  const selectedUnit = customerUnits.find((u) => u.id === selectedUnitId) || null;
+  const effectiveCustomerCode = selectedUnit ? selectedUnit.unitCode : customerCode;
+
   // "Generate receipt" one-click flow from an outstanding invoice on a
   // dashboard: pre-fill everything already known about the invoice so the
   // staff member only has to fill in what's actually new (payment method,
@@ -226,7 +271,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
     (async () => {
       const { data: doc } = await supabase
         .from("documents")
-        .select("company, number, customer, customer_ref_id, currency, amount")
+        .select("company, number, customer, customer_ref_id, unit_id, currency, amount")
         .eq("id", receiptForId)
         .single();
       if (!doc) return;
@@ -263,6 +308,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
           setCustomerName(picked.name);
           setCustomerId(picked.customerId);
           setCustomerCode(picked.customerCode);
+          setReceiptForUnitId(doc.unit_id || null);
           return;
         }
       }
@@ -291,6 +337,10 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
       setError("Search or add a customer before generating the document.");
       return;
     }
+    if (customerUnits.length > 1 && !selectedUnitId) {
+      setError("Select which unit this document is for.");
+      return;
+    }
     if (!items.some((it) => parseAmount(it.rawAmount) > 0)) {
       setError("Add at least one line item with an amount.");
       return;
@@ -317,7 +367,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
         number: number.trim(),
         date: date.trim(),
         customerId: customerId.trim(),
-        customerCode: customerCode.trim(),
+        customerCode: effectiveCustomerCode.trim(),
         customerName: customerName.trim(),
         invoiceRef: invoiceRef.trim(),
         relationshipManager: selectedRelationshipManager?.name || "",
@@ -362,6 +412,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
           number: number.trim(),
           customer: customerName.trim(),
           customer_ref_id: selectedCustomer?.id ?? null,
+          unit_id: selectedUnitId || null,
           amount: total,
           currency,
           invoice_ref: isReceipt ? invoiceRef.trim() || null : null,
@@ -503,6 +554,26 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
                 onSelect={handleCustomerSelect}
               />
               {!selectedCustomer && <p className="hint">Search an existing customer, or add a new one.</p>}
+
+              {selectedCustomer && customerUnits.length > 0 && (
+                <div className="field" style={{ marginTop: 12 }}>
+                  <label htmlFor="unit">Unit</label>
+                  <select id="unit" value={selectedUnitId} onChange={(e) => setSelectedUnitId(e.target.value)}>
+                    {customerUnits.length > 1 && <option value="">— Select a unit —</option>}
+                    {customerUnits.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.unitCode}
+                        {u.unitType ? ` — ${u.unitType}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="hint">
+                    {customerUnits.length > 1
+                      ? "This customer owns multiple units — pick which one this document is for."
+                      : "The customer code printed on the document comes from this unit."}
+                  </p>
+                </div>
+              )}
             </div>
 
             {isReceipt && (

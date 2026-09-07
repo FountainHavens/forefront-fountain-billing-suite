@@ -38,6 +38,7 @@ export async function POST(request: Request) {
     number,
     customer,
     customer_ref_id,
+    unit_id,
     amount,
     currency,
     invoice_ref,
@@ -61,6 +62,7 @@ export async function POST(request: Request) {
     amount < 0 ||
     !isOptionalString(invoice_ref) ||
     !isOptionalString(customer_ref_id) ||
+    !isOptionalString(unit_id) ||
     !isOptionalString(payment_method) ||
     !isOptionalString(relationship_manager_id) ||
     !isOptionalString(pdf_path)
@@ -77,6 +79,7 @@ export async function POST(request: Request) {
       number,
       customer,
       customer_ref_id: customer_ref_id || null,
+      unit_id: unit_id || null,
       amount,
       currency,
       invoice_ref: invoice_ref || null,

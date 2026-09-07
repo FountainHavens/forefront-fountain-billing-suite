@@ -24,7 +24,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
 
   if (!customer) notFound();
 
-  const [allInvoices, { data: receipts }] = await Promise.all([
+  const [allInvoices, { data: receipts }, { data: units }] = await Promise.all([
     getInvoicesList(supabase, isAdmin, { company: customer.company }),
     supabase
       .from("documents")
@@ -32,6 +32,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
       .eq("doc_type", "receipt")
       .eq("customer_ref_id", id)
       .order("created_at", { ascending: false }),
+    supabase.from("units").select("id, unit_code, unit_type").eq("customer_id", id).order("unit_code"),
   ]);
 
   const invoices = allInvoices.filter((inv) => inv.customerRefId === id);
@@ -73,6 +74,25 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
                 </div>
               );
             })}
+          </div>
+        )}
+      </div>
+
+      <div className="panel">
+        <div className="panel-h">
+          <span className="n">—</span>
+          <h2>Units</h2>
+        </div>
+        {(units ?? []).length === 0 ? (
+          <p className="empty-note">No units on file for this customer.</p>
+        ) : (
+          <div className="outstanding-rows">
+            {(units ?? []).map((u) => (
+              <div className="outstanding-row" key={u.id}>
+                <span className="outstanding-row-name">{u.unit_code}</span>
+                <span style={{ fontSize: 12.5, color: "var(--muted)" }}>{u.unit_type || "—"}</span>
+              </div>
+            ))}
           </div>
         )}
       </div>
