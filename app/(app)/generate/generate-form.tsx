@@ -11,7 +11,6 @@ import {
   CURRENCY_SYMBOLS,
   documentFilename,
   fmt,
-  suggestNumber,
   todayLabel,
   type Currency,
 } from "@/lib/billing-format";
@@ -87,10 +86,8 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
   const receiptForId = searchParams.get("receiptFor");
   const [company, setCompany] = useState<Company>("forefront");
   const [docType, setDocType] = useState<DocType>("invoice");
-  // Starts empty (not a random suggestion) so server and client render the
-  // same initial HTML -- Math.random() in suggestNumber() would otherwise
-  // differ between the SSR pass and the client hydration pass. The
-  // client-only effect below fills in the real suggested number on mount.
+  // Starts empty -- the real number is only assigned atomically at submit
+  // time (see handleSubmit), not guessed/previewed beforehand.
   const [number, setNumber] = useState("");
   const [numberAuto, setNumberAuto] = useState(true);
   const [date, setDate] = useState(() => todayLabel());
@@ -198,9 +195,13 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
     });
   }, [installmentCount]);
 
-  // auto-suggest a document number until the staff member edits it manually
+  // The real sequential number (FH/INV/2026/001, atomically assigned,
+  // never guessed/duplicated) is only fetched at submit time -- see
+  // handleSubmit -- so nothing to preview here while numberAuto is true;
+  // just clear any leftover value when switching company/type so a stale
+  // number from a different combination doesn't linger on screen.
   useEffect(() => {
-    if (numberAuto) setNumber(suggestNumber(company, docType));
+    if (numberAuto) setNumber("");
   }, [company, docType, numberAuto]);
 
   // load admin-managed bank accounts and relationship managers once; RLS
@@ -341,6 +342,10 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
       setError("Select which unit this document is for.");
       return;
     }
+    if (!numberAuto && !number.trim()) {
+      setError("Enter a document number, or clear the field to auto-assign one.");
+      return;
+    }
     if (!items.some((it) => parseAmount(it.rawAmount) > 0)) {
       setError("Add at least one line item with an amount.");
       return;
@@ -348,6 +353,23 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
 
     setStatus("generating");
     try {
+      // Real, atomically-assigned sequential number (FH/INV/2026/001) --
+      // only consumed here at submit time, never just from viewing the
+      // form, so browsing around never burns a number.
+      let resolvedNumber = number.trim();
+      if (numberAuto) {
+        const supabaseForNumber = createClient();
+        const { data: nextNumber, error: numberError } = await supabaseForNumber.rpc("next_document_number", {
+          p_company: company,
+          p_doc_type: docType,
+        });
+        if (numberError || !nextNumber) {
+          throw new Error(numberError?.message || "Could not assign a document number.");
+        }
+        resolvedNumber = nextNumber;
+        setNumber(resolvedNumber);
+      }
+
       const billingItems: BillingLineItem[] = items.map((it) => {
         const num = parseAmount(it.rawAmount);
         return { description: it.description, amount: num ? fmt(num) : "" };
@@ -364,7 +386,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
       const { bytes, filename: outName } = await generateDocumentPdf({
         company,
         type: docType,
-        number: number.trim(),
+        number: resolvedNumber,
         date: date.trim(),
         customerId: customerId.trim(),
         customerCode: effectiveCustomerCode.trim(),
@@ -409,7 +431,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
         body: JSON.stringify({
           company,
           doc_type: docType,
-          number: number.trim(),
+          number: resolvedNumber,
           customer: customerName.trim(),
           customer_ref_id: selectedCustomer?.id ?? null,
           unit_id: selectedUnitId || null,
@@ -528,6 +550,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
                   <label htmlFor="number">{numberLabel}</label>
                   <input
                     id="number"
+                    placeholder={numberAuto ? "Auto-assigned when generated" : ""}
                     value={number}
                     onChange={(e) => {
                       setNumber(e.target.value);

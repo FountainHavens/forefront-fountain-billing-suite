@@ -31,8 +31,6 @@ export const BRANDS: Record<
     name: string;
     file: string;
     account: string;
-    invPrefix: string;
-    rctPrefix: string;
     initials: string;
     deep: string;
     accent: string;
@@ -44,8 +42,6 @@ export const BRANDS: Record<
     name: "Forefront Development",
     file: "Forefront",
     account: "Forefront Development Ltd",
-    invPrefix: "FD-",
-    rctPrefix: "RCT-",
     initials: "FD",
     deep: "#101b3d",
     accent: "#1fa14d",
@@ -56,8 +52,6 @@ export const BRANDS: Record<
     name: "Fountain Havens",
     file: "FountainHavens",
     account: "Fountain Havens Ltd",
-    invPrefix: "FH-",
-    rctPrefix: "RCT-",
     initials: "FH",
     deep: "#0a0a52",
     accent: "#c6952a",
@@ -134,13 +128,6 @@ export function todayLabel(): string {
   return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
 }
 
-export function suggestNumber(company: "forefront" | "fountain", type: "invoice" | "receipt"): string {
-  const b = BRANDS[company];
-  const year = new Date().getFullYear();
-  const prefix = type === "receipt" ? b.rctPrefix : b.invPrefix;
-  return prefix + year + "-" + String(Math.floor(1000 + Math.random() * 9000));
-}
-
 export function documentFilename(params: {
   company: "forefront" | "fountain";
   type: "invoice" | "receipt";
@@ -148,13 +135,17 @@ export function documentFilename(params: {
   number: string;
 }): string {
   const t = params.type === "receipt" ? "Receipt" : "Invoice";
+  // Real document numbers now look like "FH/INV/2026/001" -- "/" isn't safe
+  // in a filename (or a Storage object path segment), so swap it for "-"
+  // here only; the number printed on the actual document is untouched.
+  const safeNumber = params.number.replace(/\//g, "-");
   return (
     BRANDS[params.company].file +
     "_" +
     t +
     "_" +
     sanitizeName(params.customerName) +
-    (params.number ? "_" + params.number : "") +
+    (safeNumber ? "_" + safeNumber : "") +
     ".pdf"
   );
 }
