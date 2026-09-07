@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import PageHeader from "@/components/PageHeader";
+import DeleteDocumentButton from "@/components/DeleteDocumentButton";
 import { BRANDS } from "@/lib/billing-format";
 import { FilterIcon } from "@/components/icons";
 import ExportCsvButton from "./export-csv-button";
@@ -29,7 +30,7 @@ export default async function AdminPage({
 
   let query = supabase
     .from("documents")
-    .select("id, staff_id, company, doc_type, number, customer, amount, currency, created_at")
+    .select("id, staff_id, company, doc_type, number, customer, amount, currency, created_at, pdf_path")
     .order("created_at", { ascending: false });
 
   if (params.staff) query = query.eq("staff_id", params.staff);
@@ -150,10 +151,13 @@ export default async function AdminPage({
                         </p>
                         <span className="timeline-time">{new Date(row.created_at).toLocaleString()}</span>
                       </div>
-                      <p className="timeline-meta">
-                        {row.number} · {row.companyLabel} · {row.customer} · {row.currency}{" "}
-                        {Number(row.amount).toLocaleString()}
-                      </p>
+                      <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 10 }}>
+                        <p className="timeline-meta">
+                          {row.number} · {row.companyLabel} · {row.customer} · {row.currency}{" "}
+                          {Number(row.amount).toLocaleString()}
+                        </p>
+                        <DeleteDocumentButton documentId={row.id} pdfPath={row.pdf_path} number={row.number} />
+                      </div>
                     </div>
                   </div>
                 ))}

@@ -3,12 +3,19 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import PageHeader from "@/components/PageHeader";
 import StatusPill, { type DocumentStatus } from "@/components/StatusPill";
+import DeleteDocumentButton from "@/components/DeleteDocumentButton";
 import { DownloadIcon } from "@/components/icons";
 import { BRANDS, CURRENCY_SYMBOLS, fmt, type Company, type Currency } from "@/lib/billing-format";
 
 export default async function InvoiceDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const supabase = await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user!.id).single();
+  const isAdmin = profile?.role === "admin";
 
   const { data: doc } = await supabase
     .from("documents")
@@ -70,6 +77,14 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
               <Link href={`/generate?receiptFor=${doc.id}`} className="btn-primary" style={{ width: "auto" }}>
                 Create Receipt
               </Link>
+            )}
+            {isAdmin && (
+              <DeleteDocumentButton
+                documentId={doc.id}
+                pdfPath={doc.pdf_path}
+                number={doc.number}
+                redirectTo="/invoices"
+              />
             )}
           </>
         }
