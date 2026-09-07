@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { BRANDS } from "@/lib/billing-format";
+import { NIGERIAN_BANKS } from "@/lib/nigerian-banks";
 
 interface BankAccount {
   id: string;
@@ -24,6 +25,7 @@ export default function BankAccountsClient({
   const router = useRouter();
   const [company, setCompany] = useState<"forefront" | "fountain">("forefront");
   const [bankName, setBankName] = useState("");
+  const [otherBankName, setOtherBankName] = useState("");
   const [accountName, setAccountName] = useState(BRANDS.forefront.account);
   const [accountNumber, setAccountNumber] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -34,10 +36,17 @@ export default function BankAccountsClient({
     setBusy(true);
     setError(null);
 
+    const resolvedBankName = bankName === "Other" ? otherBankName.trim() : bankName;
+    if (!resolvedBankName) {
+      setBusy(false);
+      setError("Select a bank, or enter its name if using \"Other\".");
+      return;
+    }
+
     const supabase = createClient();
     const { error: insertError } = await supabase.from("bank_accounts").insert({
       company,
-      bank_name: bankName.trim(),
+      bank_name: resolvedBankName,
       account_name: accountName.trim(),
       account_number: accountNumber.trim(),
       is_default: !accounts.some((a) => a.company === company),
@@ -49,6 +58,7 @@ export default function BankAccountsClient({
       return;
     }
     setBankName("");
+    setOtherBankName("");
     setAccountNumber("");
     router.refresh();
   }
@@ -117,7 +127,23 @@ export default function BankAccountsClient({
           </div>
           <div className="field">
             <label htmlFor="baBankName">Bank name</label>
-            <input id="baBankName" required value={bankName} onChange={(e) => setBankName(e.target.value)} />
+            <select id="baBankName" required value={bankName} onChange={(e) => setBankName(e.target.value)}>
+              <option value="">— Select a bank —</option>
+              {NIGERIAN_BANKS.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
+            {bankName === "Other" && (
+              <input
+                style={{ marginTop: 8 }}
+                placeholder="Enter bank name"
+                required
+                value={otherBankName}
+                onChange={(e) => setOtherBankName(e.target.value)}
+              />
+            )}
           </div>
           <div className="field">
             <label htmlFor="baAccountName">Account name</label>
