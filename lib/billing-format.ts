@@ -128,6 +128,20 @@ export function todayLabel(): string {
   return `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
 }
 
+/** Today's date as YYYY-MM-DD, the format a native <input type="date"> needs. */
+export function todayISO(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** Converts a YYYY-MM-DD date-input value to the "Month D, YYYY" label printed on documents. */
+export function formatDateLabel(iso: string): string {
+  if (!iso) return "";
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return iso;
+  return `${MONTHS[m - 1]} ${d}, ${y}`;
+}
+
 export function documentFilename(params: {
   company: "forefront" | "fountain";
   type: "invoice" | "receipt";

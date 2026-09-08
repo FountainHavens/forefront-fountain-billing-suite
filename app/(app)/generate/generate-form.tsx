@@ -11,7 +11,8 @@ import {
   CURRENCY_SYMBOLS,
   documentFilename,
   fmt,
-  todayLabel,
+  formatDateLabel,
+  todayISO,
   type Currency,
 } from "@/lib/billing-format";
 import type { BillingLineItem } from "@/lib/generator2";
@@ -90,7 +91,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
   // time (see handleSubmit), not guessed/previewed beforehand.
   const [number, setNumber] = useState("");
   const [numberAuto, setNumberAuto] = useState(true);
-  const [date, setDate] = useState(() => todayLabel());
+  const [date, setDate] = useState(() => todayISO());
   const [customerId, setCustomerId] = useState("");
   const [customerCode, setCustomerCode] = useState("");
   const [customerName, setCustomerName] = useState("");
@@ -394,7 +395,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
         company,
         type: docType,
         number: resolvedNumber,
-        date: date.trim(),
+        date: formatDateLabel(date),
         customerId: customerId.trim(),
         customerCode: effectiveCustomerCode.trim(),
         customerName: customerName.trim(),
@@ -598,7 +599,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
                 </div>
                 <div className="field">
                   <label htmlFor="date">Date</label>
-                  <input id="date" value={date} onChange={(e) => setDate(e.target.value)} />
+                  <input id="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
                 </div>
               </div>
             </div>
@@ -983,7 +984,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
                 <dt>{numberLabel}</dt>
                 <dd>{number.trim() || "—"}</dd>
                 <dt>Date</dt>
-                <dd>{date.trim() || "—"}</dd>
+                <dd>{formatDateLabel(date) || "—"}</dd>
                 <dt>Customer</dt>
                 <dd>{customerName.trim() || "—"}</dd>
               </dl>
