@@ -26,7 +26,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
   if (!customer) notFound();
 
   const [allInvoices, { data: receipts }, { data: units }] = await Promise.all([
-    getInvoicesList(supabase, isAdmin, { company: customer.company }),
+    getInvoicesList(supabase, { company: customer.company }),
     supabase
       .from("documents")
       .select("id, number, invoice_ref, amount, currency, payment_method, created_at")

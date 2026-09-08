@@ -1,8 +1,7 @@
 import { cookies } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
 import PageHeader from "@/components/PageHeader";
-import StaffDashboard from "@/components/StaffDashboard";
-import AdminDashboard from "@/components/AdminDashboard";
+import Dashboard from "@/components/Dashboard";
 
 export default async function Home() {
   const supabase = await createClient();
@@ -29,11 +28,7 @@ export default async function Home() {
         title="Overview"
         description={`Welcome back${profile?.full_name ? ", " + profile.full_name : ""}`}
       />
-      {isAdmin ? (
-        <AdminDashboard supabase={supabase} company={company} />
-      ) : (
-        <StaffDashboard supabase={supabase} company={company} />
-      )}
+      <Dashboard supabase={supabase} company={company} isAdmin={isAdmin} />
     </>
   );
 }

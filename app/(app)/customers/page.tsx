@@ -20,12 +20,6 @@ export default async function CustomersPage({
   const params = await searchParams;
   const supabase = await createClient();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user!.id).single();
-  const isAdmin = profile?.role === "admin";
-
   const cookieStore = await cookies();
   const workspaceCompany = cookieStore.get("selected_company")?.value;
   // "company" is only present in params once the on-page filter form has been
@@ -54,7 +48,7 @@ export default async function CustomersPage({
 
   const [{ data: customers }, invoices, { data: units }] = await Promise.all([
     customersQuery,
-    getInvoicesList(supabase, isAdmin, { company: companyFilter }),
+    getInvoicesList(supabase, { company: companyFilter }),
     unitsQuery,
   ]);
 

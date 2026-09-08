@@ -23,16 +23,12 @@ export interface InvoiceRow {
 export type OutstandingInvoice = InvoiceRow;
 
 /**
- * Admins can read every document row directly (RLS: is_admin()), so the
- * paid total per invoice is computed with one grouped query. Staff can only
- * SELECT their own rows -- a colleague's receipt against their invoice
- * would be invisible to a direct query -- so for staff we go through the
- * invoice_paid_total() RPC instead, which is a security-definer aggregate
- * that returns just a sum, not rows (see migration 0003 for why).
+ * Every staff member can read every document row directly (RLS: staff can
+ * read all documents), so the paid total per invoice is computed with one
+ * grouped query for everyone -- no per-invoice RPC workaround needed.
  */
 export async function getInvoicesList(
   supabase: SupabaseClient,
-  isAdmin: boolean,
   opts: { company?: string } = {}
 ): Promise<InvoiceRow[]> {
   let invoicesQuery = supabase
@@ -49,27 +45,15 @@ export async function getInvoicesList(
 
   const paidByKey = new Map<string, number>();
 
-  if (isAdmin) {
-    const { data: receipts } = await supabase
-      .from("documents")
-      .select("company, invoice_ref, amount")
-      .eq("doc_type", "receipt")
-      .not("invoice_ref", "is", null);
+  const { data: receipts } = await supabase
+    .from("documents")
+    .select("company, invoice_ref, amount")
+    .eq("doc_type", "receipt")
+    .not("invoice_ref", "is", null);
 
-    for (const r of receipts ?? []) {
-      const key = `${r.company}::${r.invoice_ref}`;
-      paidByKey.set(key, (paidByKey.get(key) || 0) + Number(r.amount));
-    }
-  } else {
-    await Promise.all(
-      invoices.map(async (inv) => {
-        const { data } = await supabase.rpc("invoice_paid_total", {
-          p_company: inv.company,
-          p_invoice_ref: inv.number,
-        });
-        paidByKey.set(`${inv.company}::${inv.number}`, Number(data) || 0);
-      })
-    );
+  for (const r of receipts ?? []) {
+    const key = `${r.company}::${r.invoice_ref}`;
+    paidByKey.set(key, (paidByKey.get(key) || 0) + Number(r.amount));
   }
 
   const { data: installments } = await supabase
@@ -128,10 +112,9 @@ export async function getInvoicesList(
 
 export async function getOutstandingInvoices(
   supabase: SupabaseClient,
-  isAdmin: boolean,
   opts: { company?: string } = {}
 ): Promise<InvoiceRow[]> {
-  const all = await getInvoicesList(supabase, isAdmin, opts);
+  const all = await getInvoicesList(supabase, opts);
   return all.filter((inv) => inv.balance > 0);
 }
 

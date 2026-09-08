@@ -9,12 +9,14 @@ function startOfMonthISO(): string {
   return new Date(d.getFullYear(), d.getMonth(), 1).toISOString();
 }
 
-export default async function AdminDashboard({
+export default async function Dashboard({
   supabase,
   company,
+  isAdmin,
 }: {
   supabase: SupabaseClient;
   company?: string;
+  isAdmin: boolean;
 }) {
   let invoicesThisMonthQuery = supabase
     .from("documents")
@@ -33,7 +35,7 @@ export default async function AdminDashboard({
 
   const [recentDocs, outstanding, { data: profiles }, invoicesThisMonth, receiptsThisMonth] = await Promise.all([
     getRecentDocuments(supabase, 5, { company }),
-    getOutstandingInvoices(supabase, true, { company }),
+    getOutstandingInvoices(supabase, { company }),
     supabase.from("profiles").select("id, full_name"),
     invoicesThisMonthQuery,
     receiptsThisMonthQuery,
@@ -103,24 +105,28 @@ export default async function AdminDashboard({
         </div>
 
         <div style={{ display: "flex", gap: 10, marginBottom: 17, flexWrap: "wrap" }}>
-          <Link href="/generate" className="btn-secondary">
+          <Link href="/generate" className="btn-primary" style={{ width: "auto" }}>
             Generate a document
           </Link>
-          <Link href="/admin" className="btn-secondary">
-            Full activity log
-          </Link>
-          <Link href="/admin/team" className="btn-secondary">
-            Team members
-          </Link>
-          <Link href="/admin/settings" className="btn-secondary">
-            Settings
-          </Link>
+          {isAdmin && (
+            <>
+              <Link href="/admin" className="btn-secondary">
+                Full activity log
+              </Link>
+              <Link href="/admin/team" className="btn-secondary">
+                Team members
+              </Link>
+              <Link href="/admin/settings" className="btn-secondary">
+                Settings
+              </Link>
+            </>
+          )}
         </div>
 
         <div className="panel">
           <div className="panel-h">
             <span className="n">—</span>
-            <h2>All outstanding invoices</h2>
+            <h2>Outstanding invoices</h2>
           </div>
           {outstanding.length === 0 ? (
             <p className="empty-note">Nothing outstanding right now.</p>
@@ -175,7 +181,7 @@ export default async function AdminDashboard({
         <div className="panel">
           <div className="panel-h">
             <span className="n">—</span>
-            <h2>Last 5 documents from anyone</h2>
+            <h2>Last 5 documents</h2>
           </div>
           {recentDocs.length === 0 ? (
             <p className="empty-note">Nothing generated yet.</p>
