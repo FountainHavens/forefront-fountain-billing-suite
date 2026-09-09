@@ -48,11 +48,8 @@ export default function RelationshipManagerIncome({
     <div className="panel">
       <div className="panel-h">
         <span className="n">—</span>
-        <h2>Relationship manager income</h2>
+        <h2>By relationship manager</h2>
       </div>
-      <p className="empty-note" style={{ marginBottom: 13 }}>
-        Total amount collected on receipts attributed to each relationship manager.
-      </p>
       {rows.length === 0 ? (
         <p className="empty-note">No receipts recorded yet.</p>
       ) : (

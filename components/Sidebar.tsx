@@ -18,6 +18,7 @@ const NAV = [
 const ADMIN_NAV = [
   { href: "/admin/team", label: "Team" },
   { href: "/admin", label: "Audit Log" },
+  { href: "/admin/rm-income", label: "RM Income" },
   { href: "/admin/settings", label: "Settings" },
 ];
 
