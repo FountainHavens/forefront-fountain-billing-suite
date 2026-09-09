@@ -3,9 +3,10 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
-import { FilterIcon } from "@/components/icons";
+import { FilterIcon, DownloadIcon } from "@/components/icons";
 import { BRANDS, COMPANY_LIST, fmt, type Company } from "@/lib/billing-format";
 import { getInvoicesList } from "@/lib/invoice-balances";
+import { buildQuery } from "@/lib/query-string";
 
 interface SearchParams {
   q?: string;
@@ -97,9 +98,15 @@ export default async function CustomersPage({
         title="Customers"
         description="Every customer on file, across both companies."
         actions={
-          <Link href="/generate" className="btn-secondary">
-            + New document
-          </Link>
+          <>
+            <Link href={`/api/customers/export${buildQuery({ q: params.q, company: params.company })}`} className="btn-secondary">
+              <DownloadIcon />
+              Export CSV
+            </Link>
+            <Link href="/generate" className="btn-secondary">
+              + New document
+            </Link>
+          </>
         }
       />
 
