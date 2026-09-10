@@ -1,0 +1,100 @@
+import { loginClient, sessionCookieHeader, assert, requireEnv } from "./support.mjs";
+
+/**
+ * Exercises the real permission matrix against two real accounts -- a
+ * dedicated regression staff login and the real admin login -- using
+ * throwaway rows tagged REGRESSION-TEST-*, cleaned up in `finally`
+ * regardless of pass/fail. Never touches a real customer/invoice row and
+ * never calls next_document_number(), so it never burns a real sequential
+ * slot (see run.mjs for why counter atomicity is deliberately not covered
+ * here).
+ */
+export async function runPermissionChecks(reporter, { baseUrl }) {
+  const admin = await loginClient(requireEnv("REGRESSION_ADMIN_EMAIL"), requireEnv("REGRESSION_ADMIN_PASSWORD"));
+  const staff = await loginClient(requireEnv("REGRESSION_STAFF_EMAIL"), requireEnv("REGRESSION_STAFF_PASSWORD"));
+
+  const stamp = Date.now();
+  const base = { company: "forefront", doc_type: "invoice", customer: "REGRESSION_TEST_CUSTOMER", amount: 1, currency: "NGN" };
+
+  let idA = null; // inserted by staff, under their own identity
+  let idB = null; // inserted by admin, standing in for "some other staff member's document"
+
+  try {
+    await reporter.check("staff can insert their own document", async () => {
+      const { data, error } = await staff.client
+        .from("documents")
+        .insert({ ...base, staff_id: staff.userId, number: `REGRESSION-TEST-A-${stamp}` })
+        .select("id")
+        .single();
+      assert(!error, error?.message);
+      idA = data.id;
+    });
+
+    await reporter.check("staff cannot insert a document under someone else's identity", async () => {
+      const { error } = await staff.client
+        .from("documents")
+        .insert({ ...base, staff_id: admin.userId, number: `REGRESSION-TEST-SPOOF-${stamp}` })
+        .select("id");
+      assert(!!error, "expected an RLS with-check violation, but the insert succeeded");
+    });
+
+    await reporter.check("admin can insert their own document", async () => {
+      const { data, error } = await admin.client
+        .from("documents")
+        .insert({ ...base, staff_id: admin.userId, number: `REGRESSION-TEST-B-${stamp}` })
+        .select("id")
+        .single();
+      assert(!error, error?.message);
+      idB = data.id;
+    });
+
+    await reporter.check("staff can read a document created by another user (cross-staff visibility)", async () => {
+      const { data, error } = await staff.client.from("documents").select("id").eq("id", idB).maybeSingle();
+      assert(!error, error?.message);
+      assert(data?.id === idB, "row created by admin is not visible to staff");
+    });
+
+    await reporter.check("staff cannot delete any document (no staff delete policy exists)", async () => {
+      const { data, error } = await staff.client.from("documents").delete().eq("id", idA).select("id");
+      assert(!error, error?.message);
+      assert((data ?? []).length === 0, "a staff delete unexpectedly removed a row");
+    });
+
+    await reporter.check("row survives the blocked staff delete attempt", async () => {
+      const { data, error } = await staff.client.from("documents").select("id").eq("id", idA).maybeSingle();
+      assert(!error, error?.message);
+      assert(data?.id === idA, "row disappeared even though the staff delete should have been blocked");
+    });
+
+    await reporter.check("staff cannot access the RM income export (admin-only route)", async () => {
+      const res = await fetch(`${baseUrl}/api/rm-income/export`, { headers: sessionCookieHeader(staff.session) });
+      assert(res.status === 403, `expected 403, got ${res.status}`);
+    });
+
+    await reporter.check("admin CAN access the RM income export", async () => {
+      const res = await fetch(`${baseUrl}/api/rm-income/export`, { headers: sessionCookieHeader(admin.session) });
+      assert(res.status === 200, `expected 200, got ${res.status}`);
+    });
+
+    await reporter.check("staff CAN access the customers export (open to all staff)", async () => {
+      const res = await fetch(`${baseUrl}/api/customers/export`, { headers: sessionCookieHeader(staff.session) });
+      assert(res.status === 200, `expected 200, got ${res.status}`);
+    });
+
+    await reporter.check("admin can delete any document, including one it didn't create", async () => {
+      const { data, error } = await admin.client.from("documents").delete().eq("id", idA).select("id");
+      assert(!error, error?.message);
+      assert((data ?? []).length === 1, "admin delete did not remove the row");
+      idA = null;
+    });
+
+    await reporter.check("everyone can read every profile (needed for the Staff column on shared dashboards)", async () => {
+      const { data, error } = await staff.client.from("profiles").select("id").eq("id", admin.userId).maybeSingle();
+      assert(!error, error?.message);
+      assert(data?.id === admin.userId, "staff could not read admin's profile row");
+    });
+  } finally {
+    if (idA) await admin.client.from("documents").delete().eq("id", idA);
+    if (idB) await admin.client.from("documents").delete().eq("id", idB);
+  }
+}
