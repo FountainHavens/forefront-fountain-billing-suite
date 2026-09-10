@@ -8,6 +8,11 @@ import { loginClient, sessionCookieHeader, assert, requireEnv } from "./support.
  * never calls next_document_number(), so it never burns a real sequential
  * slot (see run.mjs for why counter atomicity is deliberately not covered
  * here).
+ *
+ * Staff and admin have equal delete/update rights on documents and
+ * customers (migration 0014) -- the only remaining admin-only surface is
+ * the RM income export and the /admin/* pages themselves, both outside
+ * this file's scope.
  */
 export async function runPermissionChecks(reporter, { baseUrl }) {
   const admin = await loginClient(requireEnv("REGRESSION_ADMIN_EMAIL"), requireEnv("REGRESSION_ADMIN_PASSWORD"));
@@ -18,6 +23,7 @@ export async function runPermissionChecks(reporter, { baseUrl }) {
 
   let idA = null; // inserted by staff, under their own identity
   let idB = null; // inserted by admin, standing in for "some other staff member's document"
+  let custId = null;
 
   try {
     await reporter.check("staff can insert their own document", async () => {
@@ -54,16 +60,18 @@ export async function runPermissionChecks(reporter, { baseUrl }) {
       assert(data?.id === idB, "row created by admin is not visible to staff");
     });
 
-    await reporter.check("staff cannot delete any document (no staff delete policy exists)", async () => {
-      const { data, error } = await staff.client.from("documents").delete().eq("id", idA).select("id");
+    await reporter.check("staff can delete a document it didn't create (parity with admin)", async () => {
+      const { data, error } = await staff.client.from("documents").delete().eq("id", idB).select("id");
       assert(!error, error?.message);
-      assert((data ?? []).length === 0, "a staff delete unexpectedly removed a row");
+      assert((data ?? []).length === 1, "staff delete did not remove the row");
+      idB = null;
     });
 
-    await reporter.check("row survives the blocked staff delete attempt", async () => {
-      const { data, error } = await staff.client.from("documents").select("id").eq("id", idA).maybeSingle();
+    await reporter.check("admin can delete a document it didn't create", async () => {
+      const { data, error } = await admin.client.from("documents").delete().eq("id", idA).select("id");
       assert(!error, error?.message);
-      assert(data?.id === idA, "row disappeared even though the staff delete should have been blocked");
+      assert((data ?? []).length === 1, "admin delete did not remove the row");
+      idA = null;
     });
 
     await reporter.check("staff cannot access the RM income export (admin-only route)", async () => {
@@ -81,20 +89,41 @@ export async function runPermissionChecks(reporter, { baseUrl }) {
       assert(res.status === 200, `expected 200, got ${res.status}`);
     });
 
-    await reporter.check("admin can delete any document, including one it didn't create", async () => {
-      const { data, error } = await admin.client.from("documents").delete().eq("id", idA).select("id");
-      assert(!error, error?.message);
-      assert((data ?? []).length === 1, "admin delete did not remove the row");
-      idA = null;
-    });
-
     await reporter.check("everyone can read every profile (needed for the Staff column on shared dashboards)", async () => {
       const { data, error } = await staff.client.from("profiles").select("id").eq("id", admin.userId).maybeSingle();
       assert(!error, error?.message);
       assert(data?.id === admin.userId, "staff could not read admin's profile row");
     });
+
+    await reporter.check("admin can create a customer", async () => {
+      const { data, error } = await admin.client
+        .from("customers")
+        .insert({ company: "forefront", name: "REGRESSION_TEST_CUSTOMER_PARITY", created_by: admin.userId })
+        .select("id")
+        .single();
+      assert(!error, error?.message);
+      custId = data.id;
+    });
+
+    await reporter.check("staff can update a customer it didn't create (parity with admin)", async () => {
+      const { data, error } = await staff.client
+        .from("customers")
+        .update({ phone: "0000000000" })
+        .eq("id", custId)
+        .select("id");
+      assert(!error, error?.message);
+      assert((data ?? []).length === 1, "staff update did not affect the row");
+    });
+
+    await reporter.check("staff can delete a customer it didn't create (parity with admin)", async () => {
+      const { data, error } = await staff.client.from("customers").delete().eq("id", custId).select("id");
+      assert(!error, error?.message);
+      assert((data ?? []).length === 1, "staff delete did not remove the row");
+      custId = null;
+    });
   } finally {
     if (idA) await admin.client.from("documents").delete().eq("id", idA);
     if (idB) await admin.client.from("documents").delete().eq("id", idB);
+    if (custId) await admin.client.from("customers").delete().eq("id", custId);
   }
 }

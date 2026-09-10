@@ -11,12 +11,6 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
   const { id } = await params;
   const supabase = await createClient();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user!.id).single();
-  const isAdmin = profile?.role === "admin";
-
   const { data: customer } = await supabase
     .from("customers")
     .select("id, company, customer_id, customer_code, name, also_known_as, phone, email, created_at")
@@ -54,7 +48,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
         description={`${customer.customer_id} · ${customer.customer_code} · ${BRANDS[customer.company as Company].account}`}
       />
 
-      <CustomerEditClient customer={customer} isAdmin={isAdmin} />
+      <CustomerEditClient customer={customer} />
 
       <div className="panel">
         <div className="panel-h">

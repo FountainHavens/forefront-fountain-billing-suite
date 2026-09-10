@@ -10,12 +10,6 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
   const { id } = await params;
   const supabase = await createClient();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user!.id).single();
-  const isAdmin = profile?.role === "admin";
-
   const { data: doc } = await supabase
     .from("documents")
     .select(
@@ -67,9 +61,7 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
             ) : (
               <span className="hint">No stored copy — generated before PDF storage was enabled.</span>
             )}
-            {isAdmin && (
-              <DeleteDocumentButton documentId={doc.id} pdfPath={doc.pdf_path} number={doc.number} redirectTo="/receipts" />
-            )}
+            <DeleteDocumentButton documentId={doc.id} pdfPath={doc.pdf_path} number={doc.number} redirectTo="/receipts" />
           </>
         }
       />

@@ -12,7 +12,7 @@ interface Customer {
   email: string | null;
 }
 
-export default function CustomerEditClient({ customer, isAdmin }: { customer: Customer; isAdmin: boolean }) {
+export default function CustomerEditClient({ customer }: { customer: Customer }) {
   const router = useRouter();
   const [name, setName] = useState(customer.name);
   const [alsoKnownAs, setAlsoKnownAs] = useState(customer.also_known_as || "");
@@ -49,7 +49,7 @@ export default function CustomerEditClient({ customer, isAdmin }: { customer: Cu
       return;
     }
     if (!data) {
-      setError("Could not save -- you may not have permission to edit this customer (only its creator or an admin can).");
+      setError("Could not save -- the customer record may have been removed.");
       return;
     }
     setOk(true);
@@ -120,18 +120,16 @@ export default function CustomerEditClient({ customer, isAdmin }: { customer: Cu
         </div>
       </form>
 
-      {isAdmin && (
-        <div style={{ marginTop: 20, paddingTop: 16, borderTop: "1px solid var(--line-2)" }}>
-          {deleteError && (
-            <p className="err" style={{ display: "block", marginBottom: 10 }}>
-              {deleteError}
-            </p>
-          )}
-          <button type="button" className="btn-secondary" disabled={deleting} onClick={handleDelete}>
-            {deleting ? "Deleting…" : "Delete customer"}
-          </button>
-        </div>
-      )}
+      <div style={{ marginTop: 20, paddingTop: 16, borderTop: "1px solid var(--line-2)" }}>
+        {deleteError && (
+          <p className="err" style={{ display: "block", marginBottom: 10 }}>
+            {deleteError}
+          </p>
+        )}
+        <button type="button" className="btn-secondary" disabled={deleting} onClick={handleDelete}>
+          {deleting ? "Deleting…" : "Delete customer"}
+        </button>
+      </div>
     </div>
   );
 }

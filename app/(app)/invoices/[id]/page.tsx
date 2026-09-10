@@ -11,12 +11,6 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
   const { id } = await params;
   const supabase = await createClient();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user!.id).single();
-  const isAdmin = profile?.role === "admin";
-
   const { data: doc } = await supabase
     .from("documents")
     .select(
@@ -78,14 +72,12 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
                 Create Receipt
               </Link>
             )}
-            {isAdmin && (
-              <DeleteDocumentButton
-                documentId={doc.id}
-                pdfPath={doc.pdf_path}
-                number={doc.number}
-                redirectTo="/invoices"
-              />
-            )}
+            <DeleteDocumentButton
+              documentId={doc.id}
+              pdfPath={doc.pdf_path}
+              number={doc.number}
+              redirectTo="/invoices"
+            />
           </>
         }
       />
