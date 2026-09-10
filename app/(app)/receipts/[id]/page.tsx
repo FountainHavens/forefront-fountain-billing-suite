@@ -3,8 +3,10 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import PageHeader from "@/components/PageHeader";
 import DeleteDocumentButton from "@/components/DeleteDocumentButton";
+import RegeneratePdfButton from "@/components/RegeneratePdfButton";
 import { DownloadIcon } from "@/components/icons";
 import { BRANDS, CURRENCY_SYMBOLS, fmt, type Company, type Currency } from "@/lib/billing-format";
+import { buildReconstructedBillingData } from "@/lib/reconstruct-document";
 
 export default async function ReceiptDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -13,7 +15,7 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
   const { data: doc } = await supabase
     .from("documents")
     .select(
-      "id, company, number, customer, invoice_ref, amount, currency, payment_method, relationship_manager_id, unit_id, staff_id, created_at, pdf_path"
+      "id, company, number, customer, invoice_ref, amount, currency, payment_method, relationship_manager_id, unit_id, staff_id, created_at, pdf_path, customer_ref_id"
     )
     .eq("id", id)
     .eq("doc_type", "receipt")
@@ -45,6 +47,9 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
     const { data: signed } = await supabase.storage.from("documents").createSignedUrl(doc.pdf_path, 600);
     pdfUrl = signed?.signedUrl ?? null;
   }
+  const reconstructed = pdfUrl
+    ? null
+    : await buildReconstructedBillingData(supabase, { ...doc, doc_type: "receipt" });
 
   return (
     <>
@@ -59,7 +64,7 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
                 Download PDF
               </a>
             ) : (
-              <span className="hint">No stored copy — generated before PDF storage was enabled.</span>
+              reconstructed && <RegeneratePdfButton data={reconstructed} />
             )}
             <DeleteDocumentButton documentId={doc.id} pdfPath={doc.pdf_path} number={doc.number} redirectTo="/receipts" />
           </>
@@ -72,6 +77,13 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
           {unit && ` · Project Code ${unit.unit_code}${unit.unit_type ? ` (${unit.unit_type})` : ""}`}
         </span>
       </div>
+
+      {reconstructed && (
+        <p className="hint" style={{ marginTop: -8 }}>
+          No original PDF on file for this receipt — &quot;Regenerate PDF&quot; produces a reconstructed copy from
+          the amount on record, not a byte-identical reprint of what was originally issued.
+        </p>
+      )}
 
       {pdfUrl && (
         <div className="panel">

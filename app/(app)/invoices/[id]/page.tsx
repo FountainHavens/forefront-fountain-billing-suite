@@ -4,8 +4,10 @@ import { createClient } from "@/lib/supabase/server";
 import PageHeader from "@/components/PageHeader";
 import StatusPill, { type DocumentStatus } from "@/components/StatusPill";
 import DeleteDocumentButton from "@/components/DeleteDocumentButton";
+import RegeneratePdfButton from "@/components/RegeneratePdfButton";
 import { DownloadIcon } from "@/components/icons";
 import { BRANDS, CURRENCY_SYMBOLS, fmt, type Company, type Currency } from "@/lib/billing-format";
+import { buildReconstructedBillingData } from "@/lib/reconstruct-document";
 
 export default async function InvoiceDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -14,7 +16,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
   const { data: doc } = await supabase
     .from("documents")
     .select(
-      "id, company, number, customer, amount, currency, created_at, pdf_path, staff_id, unit_id"
+      "id, company, number, customer, amount, currency, created_at, pdf_path, staff_id, unit_id, customer_ref_id"
     )
     .eq("id", id)
     .eq("doc_type", "invoice")
@@ -51,6 +53,9 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
     const { data: signed } = await supabase.storage.from("documents").createSignedUrl(doc.pdf_path, 600);
     pdfUrl = signed?.signedUrl ?? null;
   }
+  const reconstructed = pdfUrl
+    ? null
+    : await buildReconstructedBillingData(supabase, { ...doc, doc_type: "invoice" });
 
   return (
     <>
@@ -65,7 +70,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
                 Download PDF
               </a>
             ) : (
-              <span className="hint">No stored copy — generated before PDF storage was enabled.</span>
+              reconstructed && <RegeneratePdfButton data={reconstructed} />
             )}
             {balance > 0 && (
               <Link href={`/generate?receiptFor=${doc.id}`} className="btn-primary" style={{ width: "auto" }}>
@@ -89,6 +94,13 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
           {unit && ` · Project Code ${unit.unit_code}${unit.unit_type ? ` (${unit.unit_type})` : ""}`}
         </span>
       </div>
+
+      {reconstructed && (
+        <p className="hint" style={{ marginTop: -8 }}>
+          No original PDF on file for this invoice — &quot;Regenerate PDF&quot; produces a reconstructed copy from
+          the amount on record, not a byte-identical reprint of what was originally issued.
+        </p>
+      )}
 
       {pdfUrl && (
         <div className="panel">

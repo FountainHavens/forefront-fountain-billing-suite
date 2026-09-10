@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { generateDocumentPdf } from "@/lib/generate-document";
+import { downloadBlob } from "@/lib/download-blob";
 import {
   amountToWords,
   BRANDS,
@@ -68,18 +69,6 @@ function defaultDueDate(installmentIndex: number): string {
   const d = new Date();
   d.setDate(d.getDate() + (installmentIndex + 1) * 30);
   return d.toISOString().slice(0, 10);
-}
-
-function downloadBlob(bytes: Uint8Array, filename: string) {
-  const blob = new Blob([bytes.buffer as ArrayBuffer], { type: "application/pdf" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
 }
 
 export default function GenerateForm({ role }: { role: "staff" | "admin" }) {

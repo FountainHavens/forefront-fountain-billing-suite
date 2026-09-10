@@ -1,0 +1,87 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { GenerateDocumentInput } from "./generate-document";
+import { amountToWords, CURRENCY_SYMBOLS, fmt, formatDateLabel, type Currency } from "./billing-format";
+
+export interface ReconstructableDoc {
+  company: "forefront" | "fountain";
+  doc_type: "invoice" | "receipt";
+  number: string;
+  customer: string;
+  amount: number | string;
+  currency: string;
+  created_at: string;
+  customer_ref_id: string | null;
+  unit_id: string | null;
+  invoice_ref?: string | null;
+  payment_method?: string | null;
+  relationship_manager_id?: string | null;
+}
+
+/**
+ * `documents` only ever kept a ledger row -- number/amount/currency/company/
+ * customer -- never the line items, bank account, or signature that were
+ * baked into the original PDF's bytes at generation time. So when a
+ * document has no stored PDF (created before Storage upload existed, or
+ * the upload silently failed), the best that can be done is a best-effort
+ * reconstruction from what's actually on record: a single summarizing line
+ * item, the company's current default bank account, and no signature.
+ * Callers must make clear in the UI that this is a reconstruction, not a
+ * byte-identical reprint of what was originally handed to the customer.
+ */
+export async function buildReconstructedBillingData(
+  supabase: SupabaseClient,
+  doc: ReconstructableDoc
+): Promise<GenerateDocumentInput> {
+  const [{ data: customer }, { data: unit }, { data: manager }, { data: bankAccount }] = await Promise.all([
+    doc.customer_ref_id
+      ? supabase.from("customers").select("customer_id, customer_code").eq("id", doc.customer_ref_id).maybeSingle()
+      : Promise.resolve({ data: null as { customer_id: string; customer_code: string } | null }),
+    doc.unit_id
+      ? supabase.from("units").select("unit_code").eq("id", doc.unit_id).maybeSingle()
+      : Promise.resolve({ data: null as { unit_code: string } | null }),
+    doc.relationship_manager_id
+      ? supabase.from("relationship_managers").select("name").eq("id", doc.relationship_manager_id).maybeSingle()
+      : Promise.resolve({ data: null as { name: string } | null }),
+    supabase
+      .from("bank_accounts")
+      .select("bank_name, account_name, account_number")
+      .eq("company", doc.company)
+      .order("is_default", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+
+  const amount = Number(doc.amount);
+  const currency = doc.currency as Currency;
+  const docLabel = doc.doc_type === "invoice" ? "Invoice" : "Receipt";
+
+  return {
+    company: doc.company,
+    type: doc.doc_type,
+    number: doc.number,
+    date: formatDateLabel(doc.created_at.slice(0, 10)),
+    customerId: customer?.customer_id || "",
+    customerCode: unit?.unit_code || customer?.customer_code || "",
+    customerName: doc.customer,
+    invoiceRef: doc.invoice_ref || "",
+    relationshipManager: manager?.name || "",
+    paymentMethod: doc.payment_method || "",
+    items: [
+      {
+        description: `${docLabel} #${doc.number} (reconstructed copy -- original line items not stored)`,
+        amount: fmt(amount),
+      },
+    ],
+    currencySymbol: CURRENCY_SYMBOLS[currency] || currency,
+    total: fmt(amount),
+    amountInWords: amountToWords(amount, currency),
+    bank: {
+      name: bankAccount?.bank_name || "",
+      accountName: bankAccount?.account_name || "",
+      accountNumber: bankAccount?.account_number || "",
+    },
+    signatureName: "",
+    signatureImage: null,
+  };
+}
