@@ -153,8 +153,10 @@ export default async function AdminPage({
                       </div>
                       <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: 10 }}>
                         <p className="timeline-meta">
-                          {row.number} · {row.companyLabel} · {row.customer} · {row.currency}{" "}
-                          {Number(row.amount).toLocaleString()}
+                          <Link href={`/${row.doc_type === "invoice" ? "invoices" : "receipts"}/${row.id}`} className="section-link">
+                            {row.number}
+                          </Link>{" "}
+                          · {row.companyLabel} · {row.customer} · {row.currency} {Number(row.amount).toLocaleString()}
                         </p>
                         <DeleteDocumentButton documentId={row.id} pdfPath={row.pdf_path} number={row.number} />
                       </div>

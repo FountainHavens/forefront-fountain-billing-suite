@@ -104,6 +104,10 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
   const [addingUnit, setAddingUnit] = useState(false);
   const [addUnitError, setAddUnitError] = useState<string | null>(null);
   const [invoiceRef, setInvoiceRef] = useState("");
+  const [customerInvoices, setCustomerInvoices] = useState<{ number: string; amount: number; currency: string }[]>([]);
+  const [legacyReceiptInvoice, setLegacyReceiptInvoice] = useState<{ number: string; amount: number; currency: string } | null>(
+    null
+  );
   const [relationshipManagers, setRelationshipManagers] = useState<RelationshipManagerOption[]>([]);
   const [relationshipManagerId, setRelationshipManagerId] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("Bank Transfer");
@@ -266,6 +270,46 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
   const selectedUnit = customerUnits.find((u) => u.id === selectedUnitId) || null;
   const effectiveCustomerCode = selectedUnit ? selectedUnit.unitCode : customerCode;
 
+  // A receipt can only ever record payment against a real invoice that was
+  // actually generated -- no free-text invoice reference. The picker is
+  // scoped to the selected customer's own invoices for the selected
+  // company, same pattern as the project-code/unit picker above.
+  useEffect(() => {
+    if (!isReceipt) {
+      setCustomerInvoices([]);
+      return;
+    }
+    if (!selectedCustomer) {
+      // A customerless receipt is only reachable via the "Generate receipt"
+      // deep link on a legacy invoice raised before customer records
+      // existed -- there's no customer to scope a picker to, so it's the
+      // one invoice already known from that link, or nothing.
+      setCustomerInvoices(legacyReceiptInvoice ? [legacyReceiptInvoice] : []);
+      setInvoiceRef(legacyReceiptInvoice?.number ?? "");
+      return;
+    }
+    let active = true;
+    const supabase = createClient();
+    supabase
+      .from("documents")
+      .select("number, amount, currency")
+      .eq("doc_type", "invoice")
+      .eq("company", company)
+      .eq("customer_ref_id", selectedCustomer.id)
+      .order("created_at", { ascending: false })
+      .then(({ data }) => {
+        if (!active) return;
+        const invoices = data ?? [];
+        setCustomerInvoices(invoices);
+        setInvoiceRef((prev) =>
+          invoices.some((inv) => inv.number === prev) ? prev : invoices.length === 1 ? invoices[0].number : ""
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, [isReceipt, company, selectedCustomer, legacyReceiptInvoice]);
+
   // "Generate receipt" one-click flow from an outstanding invoice on a
   // dashboard: pre-fill everything already known about the invoice so the
   // staff member only has to fill in what's actually new (payment method,
@@ -322,6 +366,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
       // real customer to be searched/created before this receipt can link one.
       setCustomerName(doc.customer);
       setCustomerFallbackName(doc.customer);
+      setLegacyReceiptInvoice({ number: doc.number, amount: Number(doc.amount), currency: doc.currency });
     })();
   }, [receiptForId]);
 
@@ -347,6 +392,14 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
         customerUnits.length === 0
           ? "Add a project code for this customer before generating the document."
           : "Select which unit this document is for."
+      );
+      return;
+    }
+    if (isReceipt && !invoiceRef.trim()) {
+      setError(
+        customerInvoices.length === 0
+          ? "This customer has no invoices to record a payment against yet."
+          : "Select which invoice this receipt is for."
       );
       return;
     }
@@ -496,6 +549,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
     setCustomerName(customer?.name ?? "");
     setNewProjectCodeInput("");
     setAddUnitError(null);
+    setLegacyReceiptInvoice(null);
   }
 
   async function handleAddProjectCode() {
@@ -676,8 +730,27 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
                 </div>
                 <div className="grid2">
                   <div className="field">
-                    <label htmlFor="invoiceRef">Invoice reference no.</label>
-                    <input id="invoiceRef" value={invoiceRef} onChange={(e) => setInvoiceRef(e.target.value)} />
+                    <label htmlFor="invoiceRef">Invoice</label>
+                    {customerInvoices.length === 0 ? (
+                      <select id="invoiceRef" value="" disabled>
+                        <option value="">
+                          {selectedCustomer || legacyReceiptInvoice
+                            ? "This customer has no invoices yet"
+                            : "Select a customer first"}
+                        </option>
+                      </select>
+                    ) : (
+                      <select id="invoiceRef" value={invoiceRef} onChange={(e) => setInvoiceRef(e.target.value)}>
+                        {customerInvoices.length > 1 && <option value="">— Select invoice —</option>}
+                        {customerInvoices.map((inv) => (
+                          <option key={inv.number} value={inv.number}>
+                            {inv.number} — {CURRENCY_SYMBOLS[inv.currency as Currency] || inv.currency}{" "}
+                            {fmt(Number(inv.amount))}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <p className="hint">A receipt can only be recorded against an invoice already raised for this customer.</p>
                   </div>
                   <div className="field">
                     <label htmlFor="relationshipManager">Relationship manager</label>

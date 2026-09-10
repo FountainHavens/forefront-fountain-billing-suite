@@ -142,7 +142,11 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
                 const invoiceId = r.invoice_ref ? invoiceIdByKey.get(`${r.company}::${r.invoice_ref}`) : null;
                 return (
                   <tr key={r.id}>
-                    <td>{r.number}</td>
+                    <td>
+                      <Link href={`/receipts/${r.id}`} className="section-link">
+                        {r.number}
+                      </Link>
+                    </td>
                     <td>{r.customer}</td>
                     <td>
                       {r.invoice_ref ? (

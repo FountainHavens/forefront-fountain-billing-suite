@@ -46,9 +46,13 @@ export default async function Dashboard({
   // Can't blend currencies into one number, so total outstanding is grouped
   // by company AND currency.
   const totalsByCompanyCurrency = new Map<string, number>();
+  // Same totals again, but summed across companies -- one headline figure
+  // per currency (e.g. NGN and USD kept fully separate, never added together).
+  const totalsByCurrency = new Map<string, number>();
   for (const inv of outstanding) {
     const key = `${inv.company}::${inv.currency}`;
     totalsByCompanyCurrency.set(key, (totalsByCompanyCurrency.get(key) || 0) + inv.balance);
+    totalsByCurrency.set(inv.currency, (totalsByCurrency.get(inv.currency) || 0) + inv.balance);
   }
 
   const companiesToShow: Company[] = company ? [company as Company] : COMPANY_LIST;
@@ -69,6 +73,14 @@ export default async function Dashboard({
             <div className="label">Outstanding invoices</div>
             <div className="value">{outstanding.length}</div>
           </div>
+          {Array.from(totalsByCurrency.entries()).map(([currency, total]) => (
+            <div className="stat-tile" key={currency}>
+              <div className="label">{currency} Outstanding</div>
+              <div className="value">
+                {CURRENCY_SYMBOLS[currency as Currency] || currency} {fmt(total)}
+              </div>
+            </div>
+          ))}
         </div>
 
         <div className="panel">
@@ -81,25 +93,32 @@ export default async function Dashboard({
               const entries = Array.from(totalsByCompanyCurrency.entries()).filter(([key]) =>
                 key.startsWith(`${c}::`)
               );
-              return (
-                <div className="outstanding-row" key={c}>
-                  <span className="outstanding-row-name">{BRANDS[c].account}</span>
-                  <span className="outstanding-row-value">
-                    {entries.length === 0 ? (
+              if (entries.length === 0) {
+                return (
+                  <div className="outstanding-row" key={c}>
+                    <span className="outstanding-row-name">{BRANDS[c].account}</span>
+                    <span className="outstanding-row-value">
                       <span style={{ color: "var(--muted)", fontWeight: 500 }}>None</span>
-                    ) : (
-                      entries.map(([key, total]) => {
-                        const currency = key.split("::")[1] as Currency;
-                        return (
-                          <span key={key} style={{ marginLeft: 12 }}>
-                            {CURRENCY_SYMBOLS[currency] || currency} {fmt(total)}
-                          </span>
-                        );
-                      })
-                    )}
-                  </span>
-                </div>
-              );
+                    </span>
+                  </div>
+                );
+              }
+              // One row per currency -- NGN and USD (or any other mix) never
+              // share a line, so they can't be misread as a combined total.
+              return entries.map(([key, total], i) => {
+                const currency = key.split("::")[1] as Currency;
+                return (
+                  <div className="outstanding-row" key={key}>
+                    <span className="outstanding-row-name">
+                      {i === 0 ? BRANDS[c].account : ""}
+                      <span style={{ marginLeft: 8, color: "var(--muted)", fontWeight: 500 }}>{currency}</span>
+                    </span>
+                    <span className="outstanding-row-value">
+                      {CURRENCY_SYMBOLS[currency] || currency} {fmt(total)}
+                    </span>
+                  </div>
+                );
+              });
             })}
           </div>
         </div>
