@@ -16,7 +16,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
   const { data: doc } = await supabase
     .from("documents")
     .select(
-      "id, company, number, customer, amount, currency, created_at, pdf_path, staff_id, unit_id, customer_ref_id"
+      "id, company, number, customer, amount_minor, currency, created_at, pdf_path, staff_id, unit_id, customer_ref_id"
     )
     .eq("id", id)
     .eq("doc_type", "invoice")
@@ -24,28 +24,30 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
 
   if (!doc) notFound();
 
-  const [{ data: paid }, { data: receipts }, { data: installments }, { data: staffProfile }, { data: unit }] =
+  const [{ data: statusRow }, { data: receipts }, { data: installments }, { data: staffProfile }, { data: unit }] =
     await Promise.all([
-    supabase.rpc("invoice_paid_total", { p_company: doc.company, p_invoice_ref: doc.number }),
+    supabase.from("invoice_status").select("*").eq("invoice_id", doc.id).single(),
     supabase
       .from("documents")
-      .select("id, number, amount, currency, payment_method, created_at, staff_id")
+      .select("id, number, amount_minor, currency, payment_method, created_at, staff_id")
       .eq("doc_type", "receipt")
-      .eq("company", doc.company)
-      .eq("invoice_ref", doc.number)
+      .eq("invoice_id", doc.id)
       .order("created_at", { ascending: false }),
     supabase
       .from("invoice_installments")
-      .select("installment_number, amount, due_date")
+      .select("installment_number, amount_minor, due_date")
       .eq("invoice_id", doc.id)
       .order("installment_number", { ascending: true }),
     supabase.from("profiles").select("full_name").eq("id", doc.staff_id).single(),
     supabase.from("units").select("unit_code, unit_type").eq("id", doc.unit_id ?? "").maybeSingle(),
   ]);
 
-  const paidTotal = Number(paid) || 0;
-  const balance = Math.max(Number(doc.amount) - paidTotal, 0);
-  const status: DocumentStatus = balance <= 0 ? "paid" : paidTotal > 0 ? "partly_paid" : "unpaid";
+  const paidTotal = (statusRow?.amount_paid_minor ?? 0) / 100;
+  const balance = (statusRow?.balance_minor ?? doc.amount_minor) / 100;
+  const status: DocumentStatus = (statusRow?.status as DocumentStatus) ?? "unpaid";
+  const planMatchesTotal = statusRow?.plan_matches_total ?? true;
+  const onTrack = statusRow?.on_track ?? true;
+  const shortBy = (statusRow?.short_by_minor ?? 0) / 100;
   const symbol = CURRENCY_SYMBOLS[doc.currency as Currency] || doc.currency;
 
   let pdfUrl: string | null = null;
@@ -102,6 +104,17 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
         </p>
       )}
 
+      {!planMatchesTotal && (
+        <p className="err" style={{ display: "block" }}>
+          The installment plan doesn&apos;t add up to the invoice total — worth double-checking the schedule.
+        </p>
+      )}
+      {!onTrack && (
+        <p className="err" style={{ display: "block" }}>
+          Behind schedule — short by {symbol} {fmt(shortBy)} against what the plan expected by today.
+        </p>
+      )}
+
       {pdfUrl && (
         <div className="panel">
           <div className="panel-h">
@@ -121,7 +134,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
           <div className="outstanding-row">
             <span className="outstanding-row-name">Invoice total</span>
             <span className="outstanding-row-value">
-              {symbol} {fmt(Number(doc.amount))}
+              {symbol} {fmt(doc.amount_minor / 100)}
             </span>
           </div>
           <div className="outstanding-row">
@@ -159,7 +172,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
                   <tr key={inst.installment_number}>
                     <td>{inst.installment_number}</td>
                     <td>
-                      {symbol} {fmt(Number(inst.amount))}
+                      {symbol} {fmt(inst.amount_minor / 100)}
                     </td>
                     <td>{inst.due_date}</td>
                   </tr>
@@ -193,7 +206,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
                   <tr key={r.id}>
                     <td>{r.number}</td>
                     <td>
-                      {CURRENCY_SYMBOLS[r.currency as Currency] || r.currency} {fmt(Number(r.amount))}
+                      {CURRENCY_SYMBOLS[r.currency as Currency] || r.currency} {fmt(r.amount_minor / 100)}
                     </td>
                     <td>{r.payment_method || "—"}</td>
                     <td>{new Date(r.created_at).toLocaleDateString()}</td>

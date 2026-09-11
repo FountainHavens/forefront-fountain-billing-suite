@@ -93,8 +93,8 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
   const [addingUnit, setAddingUnit] = useState(false);
   const [addUnitError, setAddUnitError] = useState<string | null>(null);
   const [invoiceRef, setInvoiceRef] = useState("");
-  const [customerInvoices, setCustomerInvoices] = useState<{ number: string; amount: number; currency: string }[]>([]);
-  const [legacyReceiptInvoice, setLegacyReceiptInvoice] = useState<{ number: string; amount: number; currency: string } | null>(
+  const [customerInvoices, setCustomerInvoices] = useState<{ id: string; number: string; amount: number; currency: string }[]>([]);
+  const [legacyReceiptInvoice, setLegacyReceiptInvoice] = useState<{ id: string; number: string; amount: number; currency: string } | null>(
     null
   );
   const [relationshipManagers, setRelationshipManagers] = useState<RelationshipManagerOption[]>([]);
@@ -135,7 +135,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
     const handle = setTimeout(async () => {
       const { data: doc } = await supabase
         .from("documents")
-        .select("amount")
+        .select("id")
         .eq("company", company)
         .eq("doc_type", "invoice")
         .eq("number", invoiceRef.trim())
@@ -145,12 +145,16 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
         setInvoiceLookup(null);
         return;
       }
-      const { data: paid } = await supabase.rpc("invoice_paid_total", {
-        p_company: company,
-        p_invoice_ref: invoiceRef.trim(),
-      });
+      const { data: status } = await supabase
+        .from("invoice_status")
+        .select("invoice_total_minor, amount_paid_minor")
+        .eq("invoice_id", doc.id)
+        .single();
       if (!active) return;
-      setInvoiceLookup({ total: Number(doc.amount), paid: Number(paid) || 0 });
+      setInvoiceLookup({
+        total: (status?.invoice_total_minor ?? 0) / 100,
+        paid: (status?.amount_paid_minor ?? 0) / 100,
+      });
     }, 350);
     return () => {
       active = false;
@@ -281,14 +285,14 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
     const supabase = createClient();
     supabase
       .from("documents")
-      .select("number, amount, currency")
+      .select("id, number, amount_minor, currency")
       .eq("doc_type", "invoice")
       .eq("company", company)
       .eq("customer_ref_id", selectedCustomer.id)
       .order("created_at", { ascending: false })
       .then(({ data }) => {
         if (!active) return;
-        const invoices = data ?? [];
+        const invoices = (data ?? []).map((inv) => ({ id: inv.id, number: inv.number, amount: inv.amount_minor / 100, currency: inv.currency }));
         setCustomerInvoices(invoices);
         setInvoiceRef((prev) =>
           invoices.some((inv) => inv.number === prev) ? prev : invoices.length === 1 ? invoices[0].number : ""
@@ -309,16 +313,17 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
     (async () => {
       const { data: doc } = await supabase
         .from("documents")
-        .select("company, number, customer, customer_ref_id, unit_id, currency, amount")
+        .select("company, number, customer, customer_ref_id, unit_id, currency, amount_minor")
         .eq("id", receiptForId)
         .single();
       if (!doc) return;
 
-      const { data: paid } = await supabase.rpc("invoice_paid_total", {
-        p_company: doc.company,
-        p_invoice_ref: doc.number,
-      });
-      const balance = Math.max(Number(doc.amount) - (Number(paid) || 0), 0);
+      const { data: status } = await supabase
+        .from("invoice_status")
+        .select("balance_minor")
+        .eq("invoice_id", receiptForId)
+        .single();
+      const balance = (status?.balance_minor ?? doc.amount_minor) / 100;
 
       setCompany(doc.company as Company);
       setDocType("receipt");
@@ -355,7 +360,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
       // real customer to be searched/created before this receipt can link one.
       setCustomerName(doc.customer);
       setCustomerFallbackName(doc.customer);
-      setLegacyReceiptInvoice({ number: doc.number, amount: Number(doc.amount), currency: doc.currency });
+      setLegacyReceiptInvoice({ id: receiptForId, number: doc.number, amount: doc.amount_minor / 100, currency: doc.currency });
     })();
   }, [receiptForId]);
 
@@ -475,6 +480,10 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
         if (!uploadError) pdfPath = storagePath;
       }
 
+      const resolvedInvoiceId = isReceipt
+        ? customerInvoices.find((inv) => inv.number === invoiceRef)?.id ?? legacyReceiptInvoice?.id ?? null
+        : null;
+
       const res = await fetch("/api/documents", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -486,8 +495,10 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
           customer_ref_id: selectedCustomer?.id ?? null,
           unit_id: selectedUnitId || null,
           amount: total,
+          amount_minor: Math.round(total * 100),
           currency,
           invoice_ref: isReceipt ? invoiceRef.trim() || null : null,
+          invoice_id: resolvedInvoiceId,
           payment_method: isReceipt ? paymentMethod : null,
           relationship_manager_id: isReceipt ? relationshipManagerId || null : null,
           pdf_path: pdfPath,
@@ -507,6 +518,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
             invoice_id: newInvoiceId,
             installment_number: i + 1,
             amount: amt,
+            amount_minor: Math.round(amt * 100),
             due_date: installmentDueDates[i],
           }))
         );

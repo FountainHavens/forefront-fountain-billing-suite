@@ -13,7 +13,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
 
   const { data: customer } = await supabase
     .from("customers")
-    .select("id, company, customer_id, customer_code, name, also_known_as, phone, email, created_at")
+    .select("id, company, customer_id, customer_code, name, phone, email, created_at, starting_balance_minor, starting_balance_currency")
     .eq("id", id)
     .single();
 
@@ -23,7 +23,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
     getInvoicesList(supabase, { company: customer.company }),
     supabase
       .from("documents")
-      .select("id, number, invoice_ref, amount, currency, payment_method, created_at")
+      .select("id, number, invoice_ref, amount_minor, currency, payment_method, created_at")
       .eq("doc_type", "receipt")
       .eq("customer_ref_id", id)
       .order("created_at", { ascending: false }),
@@ -55,7 +55,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
           <span className="n">—</span>
           <h2>Summary</h2>
         </div>
-        {totalsByCurrency.size === 0 ? (
+        {totalsByCurrency.size === 0 && customer.starting_balance_minor === 0 ? (
           <p className="empty-note">No invoices for this customer yet.</p>
         ) : (
           <div className="outstanding-rows">
@@ -71,6 +71,15 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
                 </div>
               );
             })}
+            {customer.starting_balance_minor > 0 && (
+              <div className="outstanding-row">
+                <span className="outstanding-row-name">Prior to this system</span>
+                <span className="outstanding-row-value" style={{ fontSize: 12.5, fontWeight: 600 }}>
+                  {CURRENCY_SYMBOLS[customer.starting_balance_currency as Currency] || customer.starting_balance_currency}{" "}
+                  {fmt(customer.starting_balance_minor / 100)} reported
+                </span>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -164,7 +173,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
                     <td>{r.number}</td>
                     <td>{r.invoice_ref || "—"}</td>
                     <td>
-                      {CURRENCY_SYMBOLS[r.currency as Currency] || r.currency} {fmt(Number(r.amount))}
+                      {CURRENCY_SYMBOLS[r.currency as Currency] || r.currency} {fmt(r.amount_minor / 100)}
                     </td>
                     <td>{r.payment_method || "—"}</td>
                     <td>{new Date(r.created_at).toLocaleDateString()}</td>

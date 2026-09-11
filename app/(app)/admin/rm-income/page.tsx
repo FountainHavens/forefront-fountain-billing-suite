@@ -25,7 +25,7 @@ export default async function RmIncomePage({
 
   let receiptsQuery = supabase
     .from("documents")
-    .select("id, number, customer, company, amount, currency, created_at, relationship_manager_id")
+    .select("id, number, customer, company, amount_minor, currency, created_at, relationship_manager_id")
     // Income is receipts only -- relationship_manager_id is only ever
     // stamped on a receipt (the moment money is collected), never on an
     // invoice, so doc_type is pinned to "receipt" here on purpose.
@@ -109,7 +109,10 @@ export default async function RmIncomePage({
         </div>
       </div>
 
-      <RelationshipManagerIncome managers={managers ?? []} receipts={receipts ?? []} />
+      <RelationshipManagerIncome
+        managers={managers ?? []}
+        receipts={(receipts ?? []).map((r) => ({ ...r, amount: r.amount_minor / 100 }))}
+      />
     </div>
   );
 }

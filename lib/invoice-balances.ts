@@ -17,15 +17,21 @@ export interface InvoiceRow {
   ageDays: number;
   installmentTotal: number | null;
   nextInstallment: { number: number; dueDate: string } | null;
+  /** false only when a plan exists and its total doesn't match the invoice total -- a warning, never a block. */
+  planMatchesTotal: boolean;
+  /** false when amount paid is behind what the plan expected by today. */
+  onTrack: boolean;
+  /** > 0 only when !onTrack -- how much behind, in the invoice's own currency's major units. */
+  shortBy: number;
 }
 
 /** @deprecated kept as an alias -- outstanding rows never have status "paid" */
 export type OutstandingInvoice = InvoiceRow;
 
 /**
- * Every staff member can read every document row directly (RLS: staff can
- * read all documents), so the paid total per invoice is computed with one
- * grouped query for everyone -- no per-invoice RPC workaround needed.
+ * amount_paid / balance / status / plan-vs-actual are all derived by the
+ * `invoice_status` DB view (never stored as editable columns) -- this just
+ * joins that against the display fields that live on the base row.
  */
 export async function getInvoicesList(
   supabase: SupabaseClient,
@@ -33,7 +39,7 @@ export async function getInvoicesList(
 ): Promise<InvoiceRow[]> {
   let invoicesQuery = supabase
     .from("documents")
-    .select("id, staff_id, company, number, customer, customer_ref_id, amount, currency, created_at")
+    .select("id, staff_id, company, number, customer, customer_ref_id, amount_minor, currency, created_at")
     .eq("doc_type", "invoice")
     .order("created_at", { ascending: false });
 
@@ -43,26 +49,22 @@ export async function getInvoicesList(
 
   if (!invoices || invoices.length === 0) return [];
 
-  const paidByKey = new Map<string, number>();
+  const ids = invoices.map((inv) => inv.id);
 
-  const { data: receipts } = await supabase
-    .from("documents")
-    .select("company, invoice_ref, amount")
-    .eq("doc_type", "receipt")
-    .not("invoice_ref", "is", null);
+  const { data: statusRows } = await supabase
+    .from("invoice_status")
+    .select("invoice_id, amount_paid_minor, balance_minor, status, plan_matches_total, on_track, short_by_minor")
+    .in("invoice_id", ids);
 
-  for (const r of receipts ?? []) {
-    const key = `${r.company}::${r.invoice_ref}`;
-    paidByKey.set(key, (paidByKey.get(key) || 0) + Number(r.amount));
-  }
+  const statusById = new Map((statusRows ?? []).map((s) => [s.invoice_id, s]));
 
   const { data: installments } = await supabase
     .from("invoice_installments")
-    .select("invoice_id, installment_number, amount, due_date")
-    .in("invoice_id", invoices.map((inv) => inv.id))
+    .select("invoice_id, installment_number, amount_minor, due_date")
+    .in("invoice_id", ids)
     .order("installment_number", { ascending: true });
 
-  const installmentsByInvoiceId = new Map<string, { installment_number: number; amount: number; due_date: string }[]>();
+  const installmentsByInvoiceId = new Map<string, { installment_number: number; amount_minor: number; due_date: string }[]>();
   for (const inst of installments ?? []) {
     const list = installmentsByInvoiceId.get(inst.invoice_id) || [];
     list.push(inst);
@@ -72,23 +74,22 @@ export async function getInvoicesList(
   const now = Date.now();
 
   return invoices.map((inv) => {
-    const paid = paidByKey.get(`${inv.company}::${inv.number}`) || 0;
-    const amount = Number(inv.amount);
-    const balance = Math.max(amount - paid, 0);
+    const s = statusById.get(inv.id);
+    const paidMinor = s?.amount_paid_minor ?? 0;
+    const balanceMinor = s?.balance_minor ?? inv.amount_minor;
+    const status = (s?.status as InvoiceRow["status"]) ?? "unpaid";
     const ageDays = Math.floor((now - new Date(inv.created_at).getTime()) / 86_400_000);
     const plan = installmentsByInvoiceId.get(inv.id) || [];
 
     let nextInstallment: InvoiceRow["nextInstallment"] = null;
-    let cumulative = 0;
+    let cumulativeMinor = 0;
     for (const inst of plan) {
-      cumulative += Number(inst.amount);
-      if (paid < cumulative - 0.01) {
+      cumulativeMinor += inst.amount_minor;
+      if (paidMinor < cumulativeMinor) {
         nextInstallment = { number: inst.installment_number, dueDate: inst.due_date };
         break;
       }
     }
-
-    const status: InvoiceRow["status"] = balance <= 0 ? "paid" : paid > 0 ? "partly_paid" : "unpaid";
 
     return {
       id: inv.id,
@@ -97,15 +98,18 @@ export async function getInvoicesList(
       number: inv.number,
       customer: inv.customer,
       customerRefId: inv.customer_ref_id,
-      amount,
+      amount: inv.amount_minor / 100,
       currency: inv.currency,
       createdAt: inv.created_at,
-      paid,
-      balance,
+      paid: paidMinor / 100,
+      balance: balanceMinor / 100,
       status,
       ageDays,
       installmentTotal: plan.length > 0 ? plan.length : null,
       nextInstallment,
+      planMatchesTotal: s?.plan_matches_total ?? true,
+      onTrack: s?.on_track ?? true,
+      shortBy: (s?.short_by_minor ?? 0) / 100,
     };
   });
 }
@@ -137,10 +141,20 @@ export async function getRecentDocuments(
 ): Promise<RecentDocument[]> {
   let query = supabase
     .from("documents")
-    .select("id, staff_id, company, doc_type, number, customer, amount, currency, created_at")
+    .select("id, staff_id, company, doc_type, number, customer, amount_minor, currency, created_at")
     .order("created_at", { ascending: false })
     .limit(limit);
   if (opts.company) query = query.eq("company", opts.company);
   const { data } = await query;
-  return data ?? [];
+  return (data ?? []).map((d) => ({
+    id: d.id,
+    staff_id: d.staff_id,
+    company: d.company,
+    doc_type: d.doc_type,
+    number: d.number,
+    customer: d.customer,
+    amount: d.amount_minor / 100,
+    currency: d.currency,
+    created_at: d.created_at,
+  }));
 }

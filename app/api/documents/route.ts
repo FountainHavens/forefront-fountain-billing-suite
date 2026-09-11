@@ -40,8 +40,10 @@ export async function POST(request: Request) {
     customer_ref_id,
     unit_id,
     amount,
+    amount_minor,
     currency,
     invoice_ref,
+    invoice_id,
     payment_method,
     relationship_manager_id,
     pdf_path,
@@ -60,12 +62,19 @@ export async function POST(request: Request) {
     typeof amount !== "number" ||
     !Number.isFinite(amount) ||
     amount < 0 ||
+    (amount_minor !== undefined && amount_minor !== null &&
+      (typeof amount_minor !== "number" || !Number.isInteger(amount_minor) || amount_minor < 0)) ||
     !isOptionalString(invoice_ref) ||
+    !isOptionalString(invoice_id) ||
     !isOptionalString(customer_ref_id) ||
     !isOptionalString(unit_id) ||
     !isOptionalString(payment_method) ||
     !isOptionalString(relationship_manager_id) ||
-    !isOptionalString(pdf_path)
+    !isOptionalString(pdf_path) ||
+    // A receipt must link to a real invoice -- enforced here at the app
+    // layer already; the DB-level NOT NULL check lands once every write
+    // path (this being the last one) is confirmed to always send it.
+    (doc_type === "receipt" && !invoice_id)
   ) {
     return NextResponse.json({ error: "Invalid document fields" }, { status: 400 });
   }
@@ -81,8 +90,10 @@ export async function POST(request: Request) {
       customer_ref_id: customer_ref_id || null,
       unit_id: unit_id || null,
       amount,
+      amount_minor: typeof amount_minor === "number" ? amount_minor : Math.round(amount * 100),
       currency,
       invoice_ref: invoice_ref || null,
+      invoice_id: invoice_id || null,
       payment_method: payment_method || null,
       relationship_manager_id: relationship_manager_id || null,
       pdf_path: pdf_path || null,

@@ -25,7 +25,7 @@ export async function GET(request: Request) {
 
   let customersQuery = supabase
     .from("customers")
-    .select("id, company, customer_id, customer_code, name, also_known_as, phone, email, created_at")
+    .select("id, company, customer_id, customer_code, name, phone, email, created_at, starting_balance_minor, starting_balance_currency")
     .order("name");
   if (companyFilter) customersQuery = customersQuery.eq("company", companyFilter);
   if (q) {
@@ -78,7 +78,9 @@ export async function GET(request: Request) {
       : "";
     return [
       c.name,
-      c.also_known_as || "",
+      c.starting_balance_minor > 0
+        ? `${CURRENCY_SYMBOLS[c.starting_balance_currency as Currency] || c.starting_balance_currency} ${fmt(c.starting_balance_minor / 100)}`
+        : "",
       c.customer_id,
       c.customer_code,
       BRANDS[c.company as Company]?.account || c.company,
@@ -95,7 +97,7 @@ export async function GET(request: Request) {
   const csv = toCsv(
     [
       "Name",
-      "Also Known As",
+      "Starting Balance",
       "Customer ID",
       "Customer Code",
       "Company",

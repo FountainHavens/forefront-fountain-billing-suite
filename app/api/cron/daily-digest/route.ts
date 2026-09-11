@@ -31,7 +31,7 @@ export async function GET(request: Request) {
 
   const { data: documents, error } = await supabase
     .from("documents")
-    .select("id, staff_id, company, doc_type, number, customer, amount, currency, created_at")
+    .select("id, staff_id, company, doc_type, number, customer, amount_minor, currency, created_at")
     .gte("created_at", dayStart.toISOString())
     .lte("created_at", now.toISOString())
     .order("created_at", { ascending: true });
@@ -56,7 +56,7 @@ export async function GET(request: Request) {
       docType: d.doc_type,
       number: d.number,
       customer: d.customer,
-      amount: Number(d.amount),
+      amount: d.amount_minor / 100,
       currency: d.currency,
       staffName: nameById.get(d.staff_id) || d.staff_id,
       createdAt: new Date(d.created_at).toLocaleString("en-GB", {

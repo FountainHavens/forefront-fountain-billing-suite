@@ -8,7 +8,7 @@ export interface ReconstructableDoc {
   doc_type: "invoice" | "receipt";
   number: string;
   customer: string;
-  amount: number | string;
+  amount_minor: number;
   currency: string;
   created_at: string;
   customer_ref_id: string | null;
@@ -52,7 +52,7 @@ export async function buildReconstructedBillingData(
       .maybeSingle(),
   ]);
 
-  const amount = Number(doc.amount);
+  const amount = doc.amount_minor / 100;
   const currency = doc.currency as Currency;
   const docLabel = doc.doc_type === "invoice" ? "Invoice" : "Receipt";
 

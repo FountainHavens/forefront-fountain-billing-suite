@@ -25,7 +25,7 @@ export async function GET(request: Request) {
     (() => {
       let q = supabase
         .from("documents")
-        .select("number, customer, company, amount, currency, created_at, relationship_manager_id")
+        .select("number, customer, company, amount_minor, currency, created_at, relationship_manager_id")
         .eq("doc_type", "receipt")
         .order("created_at", { ascending: false });
       if (company) q = q.eq("company", company);
@@ -44,7 +44,7 @@ export async function GET(request: Request) {
     r.customer,
     BRANDS[r.company as Company]?.account || r.company,
     r.currency,
-    fmt(Number(r.amount)),
+    fmt(r.amount_minor / 100),
     new Date(r.created_at).toLocaleDateString(),
   ]);
 

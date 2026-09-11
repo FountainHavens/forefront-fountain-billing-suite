@@ -3,21 +3,28 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { CURRENCIES, CURRENCY_CODES, type Currency } from "@/lib/billing-format";
 
 interface Customer {
   id: string;
   name: string;
-  also_known_as: string | null;
   phone: string | null;
   email: string | null;
+  starting_balance_minor: number;
+  starting_balance_currency: string;
 }
 
 export default function CustomerEditClient({ customer }: { customer: Customer }) {
   const router = useRouter();
   const [name, setName] = useState(customer.name);
-  const [alsoKnownAs, setAlsoKnownAs] = useState(customer.also_known_as || "");
   const [phone, setPhone] = useState(customer.phone || "");
   const [email, setEmail] = useState(customer.email || "");
+  const [startingBalance, setStartingBalance] = useState(
+    customer.starting_balance_minor > 0 ? String(customer.starting_balance_minor / 100) : ""
+  );
+  const [startingBalanceCurrency, setStartingBalanceCurrency] = useState<Currency>(
+    (customer.starting_balance_currency as Currency) || "NGN"
+  );
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -30,14 +37,17 @@ export default function CustomerEditClient({ customer }: { customer: Customer })
     setError(null);
     setOk(false);
 
+    const parsedBalance = parseFloat(startingBalance.replace(/[^\d.]/g, "")) || 0;
+
     const supabase = createClient();
     const { data, error: updateError } = await supabase
       .from("customers")
       .update({
         name: name.trim(),
-        also_known_as: alsoKnownAs.trim() || null,
         phone: phone.trim() || null,
         email: email.trim() || null,
+        starting_balance_minor: Math.round(parsedBalance * 100),
+        starting_balance_currency: startingBalanceCurrency,
       })
       .eq("id", customer.id)
       .select("id")
@@ -87,21 +97,39 @@ export default function CustomerEditClient({ customer }: { customer: Customer })
           <input id="custName" required value={name} onChange={(e) => setName(e.target.value)} />
         </div>
         <div className="field">
-          <label htmlFor="custAka">Also known as</label>
-          <input
-            id="custAka"
-            placeholder="Alternate spelling, if any"
-            value={alsoKnownAs}
-            onChange={(e) => setAlsoKnownAs(e.target.value)}
-          />
-        </div>
-        <div className="field">
           <label htmlFor="custPhone">Phone</label>
           <input id="custPhone" value={phone} onChange={(e) => setPhone(e.target.value)} />
         </div>
         <div className="field">
           <label htmlFor="custEmail">Email</label>
           <input id="custEmail" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor="custStartingBalance">Starting balance</label>
+          <div style={{ display: "flex", gap: 8 }}>
+            <select
+              value={startingBalanceCurrency}
+              onChange={(e) => setStartingBalanceCurrency(e.target.value as Currency)}
+              style={{ width: 90, flexShrink: 0 }}
+            >
+              {CURRENCY_CODES.map((code) => (
+                <option key={code} value={code}>
+                  {CURRENCIES[code].symbol}
+                </option>
+              ))}
+            </select>
+            <input
+              id="custStartingBalance"
+              inputMode="decimal"
+              placeholder="0.00"
+              value={startingBalance}
+              onChange={(e) => setStartingBalance(e.target.value)}
+            />
+          </div>
+          <p className="hint">
+            For a customer whose relationship predates this system -- shown as context in their history, never
+            subtracted from a specific invoice&apos;s balance.
+          </p>
         </div>
         <div style={{ gridColumn: "1 / -1" }}>
           {error && (

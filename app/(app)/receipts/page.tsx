@@ -31,7 +31,7 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
 
   let query = supabase
     .from("documents")
-    .select("id, staff_id, company, number, customer, invoice_ref, amount, currency, payment_method, created_at")
+    .select("id, staff_id, company, number, customer, invoice_ref, amount_minor, currency, payment_method, created_at")
     .eq("doc_type", "receipt")
     .order("created_at", { ascending: false });
 
@@ -163,7 +163,7 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
                     </td>
                     <td>{BRANDS[r.company as Company].account}</td>
                     <td>
-                      {CURRENCY_SYMBOLS[r.currency as Currency] || r.currency} {fmt(Number(r.amount))}
+                      {CURRENCY_SYMBOLS[r.currency as Currency] || r.currency} {fmt(r.amount_minor / 100)}
                     </td>
                     <td>{r.payment_method || "—"}</td>
                     <td>{new Date(r.created_at).toLocaleDateString()}</td>

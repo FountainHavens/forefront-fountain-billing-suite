@@ -30,7 +30,7 @@ export default async function AdminPage({
 
   let query = supabase
     .from("documents")
-    .select("id, staff_id, company, doc_type, number, customer, amount, currency, created_at, pdf_path")
+    .select("id, staff_id, company, doc_type, number, customer, amount_minor, currency, created_at, pdf_path")
     .order("created_at", { ascending: false });
 
   if (params.staff) query = query.eq("staff_id", params.staff);
@@ -46,6 +46,7 @@ export default async function AdminPage({
 
   const rows = (documents ?? []).map((d) => ({
     ...d,
+    amount: d.amount_minor / 100,
     staffName: nameById.get(d.staff_id) || d.staff_id,
     companyLabel: BRANDS[d.company as "forefront" | "fountain"]?.account || d.company,
   }));

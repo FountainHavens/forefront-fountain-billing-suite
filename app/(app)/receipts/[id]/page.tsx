@@ -15,7 +15,7 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
   const { data: doc } = await supabase
     .from("documents")
     .select(
-      "id, company, number, customer, invoice_ref, amount, currency, payment_method, relationship_manager_id, unit_id, staff_id, created_at, pdf_path, customer_ref_id"
+      "id, company, number, customer, invoice_ref, invoice_id, amount_minor, currency, payment_method, relationship_manager_id, unit_id, staff_id, created_at, pdf_path, customer_ref_id"
     )
     .eq("id", id)
     .eq("doc_type", "receipt")
@@ -24,14 +24,8 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
   if (!doc) notFound();
 
   const [{ data: invoice }, { data: staffProfile }, { data: manager }, { data: unit }] = await Promise.all([
-    doc.invoice_ref
-      ? supabase
-          .from("documents")
-          .select("id, number")
-          .eq("doc_type", "invoice")
-          .eq("company", doc.company)
-          .eq("number", doc.invoice_ref)
-          .maybeSingle()
+    doc.invoice_id
+      ? supabase.from("documents").select("id, number").eq("id", doc.invoice_id).maybeSingle()
       : Promise.resolve({ data: null }),
     supabase.from("profiles").select("full_name").eq("id", doc.staff_id).single(),
     doc.relationship_manager_id
@@ -108,22 +102,18 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
           <div className="outstanding-row">
             <span className="outstanding-row-name">Amount paid</span>
             <span className="outstanding-row-value">
-              {symbol} {fmt(Number(doc.amount))}
+              {symbol} {fmt(doc.amount_minor / 100)}
             </span>
           </div>
           <div className="outstanding-row">
             <span className="outstanding-row-name">Invoice</span>
             <span className="outstanding-row-value">
-              {doc.invoice_ref ? (
-                invoice ? (
-                  <Link href={`/invoices/${invoice.id}`} className="section-link">
-                    {doc.invoice_ref}
-                  </Link>
-                ) : (
-                  doc.invoice_ref
-                )
+              {invoice ? (
+                <Link href={`/invoices/${invoice.id}`} className="section-link">
+                  {invoice.number}
+                </Link>
               ) : (
-                "—"
+                doc.invoice_ref || "—"
               )}
             </span>
           </div>
