@@ -9,6 +9,7 @@ export interface SelectedCustomer {
   name: string;
   customerId: string;
   customerCode: string;
+  phone: string | null;
 }
 
 export default function CustomerSelector({
@@ -37,7 +38,7 @@ export default function CustomerSelector({
     const supabase = createClient();
     supabase
       .from("customers")
-      .select("id, name, customer_id, customer_code")
+      .select("id, name, customer_id, customer_code, phone")
       .eq("company", company)
       .order("name")
       .then(({ data }) => {
@@ -48,6 +49,7 @@ export default function CustomerSelector({
             name: c.name,
             customerId: c.customer_id,
             customerCode: c.customer_code,
+            phone: c.phone,
           }))
         );
       });
@@ -91,7 +93,7 @@ export default function CustomerSelector({
     const { data, error: insertError } = await supabase
       .from("customers")
       .insert({ company, name: newName.trim(), created_by: user!.id })
-      .select("id, name, customer_id, customer_code")
+      .select("id, name, customer_id, customer_code, phone")
       .single();
     if (insertError || !data) {
       setBusy(false);
@@ -116,6 +118,7 @@ export default function CustomerSelector({
       name: data.name,
       customerId: data.customer_id,
       customerCode: data.customer_code,
+      phone: data.phone,
     };
     setCustomers((prev) => [...prev, picked].sort((a, b) => a.name.localeCompare(b.name)));
     onSelect(picked);

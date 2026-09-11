@@ -13,6 +13,7 @@ export interface GeneratorAssets {
   ffHeaderReceipt: Uint8Array;
   ffFooter: Uint8Array;
   fhSidebar: Uint8Array;
+  mvLogo: Uint8Array;
   fontReg: Uint8Array;
   fontBold: Uint8Array;
   fontItal: Uint8Array;
@@ -38,13 +39,15 @@ export interface BillingSignatureImage {
 }
 
 export interface BillingData {
-  company: "forefront" | "fountain";
+  company: "forefront" | "fountain" | "mayvees";
   type: "invoice" | "receipt";
   number: string;
   date: string;
   customerId: string;
   customerCode: string;
   customerName: string;
+  /** Only rendered by Mayvees' layout, which has a dedicated line for it. */
+  customerPhone?: string;
   invoiceRef: string;
   relationshipManager: string;
   paymentMethod: string;

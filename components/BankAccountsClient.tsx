@@ -3,12 +3,12 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import { BRANDS } from "@/lib/billing-format";
+import { BRANDS, COMPANY_LIST, type Company } from "@/lib/billing-format";
 import { NIGERIAN_BANKS } from "@/lib/nigerian-banks";
 
 interface BankAccount {
   id: string;
-  company: "forefront" | "fountain";
+  company: Company;
   bank_name: string;
   account_name: string;
   account_number: string;
@@ -23,7 +23,7 @@ export default function BankAccountsClient({
   isAdmin?: boolean;
 }) {
   const router = useRouter();
-  const [company, setCompany] = useState<"forefront" | "fountain">("forefront");
+  const [company, setCompany] = useState<Company>("forefront");
   const [bankName, setBankName] = useState("");
   const [otherBankName, setOtherBankName] = useState("");
   const [accountName, setAccountName] = useState(BRANDS.forefront.account);
@@ -114,15 +114,18 @@ export default function BankAccountsClient({
               id="baCompany"
               value={company}
               onChange={(e) => {
-                const c = e.target.value as "forefront" | "fountain";
+                const c = e.target.value as Company;
                 setCompany(c);
-                if (accountName === BRANDS.forefront.account || accountName === BRANDS.fountain.account) {
+                if (COMPANY_LIST.some((id) => accountName === BRANDS[id].account)) {
                   setAccountName(BRANDS[c].account);
                 }
               }}
             >
-              <option value="forefront">{BRANDS.forefront.account}</option>
-              <option value="fountain">{BRANDS.fountain.account}</option>
+              {COMPANY_LIST.map((id) => (
+                <option key={id} value={id}>
+                  {BRANDS[id].account}
+                </option>
+              ))}
             </select>
           </div>
           <div className="field">

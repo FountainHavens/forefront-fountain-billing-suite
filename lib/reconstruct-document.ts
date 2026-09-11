@@ -1,10 +1,10 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { GenerateDocumentInput } from "./generate-document";
-import { amountToWords, CURRENCY_SYMBOLS, fmt, formatDateLabel, type Currency } from "./billing-format";
+import { amountToWords, CURRENCY_SYMBOLS, fmt, formatDateLabel, type Currency, type Company } from "./billing-format";
 
 export interface ReconstructableDoc {
-  company: "forefront" | "fountain";
+  company: Company;
   doc_type: "invoice" | "receipt";
   number: string;
   customer: string;
@@ -35,8 +35,8 @@ export async function buildReconstructedBillingData(
 ): Promise<GenerateDocumentInput> {
   const [{ data: customer }, { data: unit }, { data: manager }, { data: bankAccount }] = await Promise.all([
     doc.customer_ref_id
-      ? supabase.from("customers").select("customer_id, customer_code").eq("id", doc.customer_ref_id).maybeSingle()
-      : Promise.resolve({ data: null as { customer_id: string; customer_code: string } | null }),
+      ? supabase.from("customers").select("customer_id, customer_code, phone").eq("id", doc.customer_ref_id).maybeSingle()
+      : Promise.resolve({ data: null as { customer_id: string; customer_code: string; phone: string | null } | null }),
     doc.unit_id
       ? supabase.from("units").select("unit_code").eq("id", doc.unit_id).maybeSingle()
       : Promise.resolve({ data: null as { unit_code: string } | null }),
@@ -64,6 +64,7 @@ export async function buildReconstructedBillingData(
     customerId: customer?.customer_id || "",
     customerCode: unit?.unit_code || customer?.customer_code || "",
     customerName: doc.customer,
+    customerPhone: customer?.phone || "",
     invoiceRef: doc.invoice_ref || "",
     relationshipManager: manager?.name || "",
     paymentMethod: doc.payment_method || "",

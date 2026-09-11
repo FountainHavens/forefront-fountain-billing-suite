@@ -26,7 +26,7 @@ export const CURRENCY_SYMBOLS: Record<Currency, string> = Object.fromEntries(
 ) as Record<Currency, string>;
 
 export const BRANDS: Record<
-  "forefront" | "fountain",
+  "forefront" | "fountain" | "mayvees",
   {
     name: string;
     file: string;
@@ -57,6 +57,16 @@ export const BRANDS: Record<
     accent: "#c6952a",
     accent2: "#a87f1e",
     soft: "rgba(198, 149, 42, 0.15)",
+  },
+  mayvees: {
+    name: "Mayvees",
+    file: "Mayvees",
+    account: "Mayvees Facility Management Company",
+    initials: "MV",
+    deep: "#2e0e5c",
+    accent: "#6e19eb",
+    accent2: "#57139c",
+    soft: "rgba(110, 25, 235, 0.13)",
   },
 };
 
@@ -143,7 +153,7 @@ export function formatDateLabel(iso: string): string {
 }
 
 export function documentFilename(params: {
-  company: "forefront" | "fountain";
+  company: Company;
   type: "invoice" | "receipt";
   customerName: string;
   number: string;

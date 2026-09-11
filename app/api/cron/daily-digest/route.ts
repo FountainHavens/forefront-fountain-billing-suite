@@ -1,11 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendDailyDigest } from "@/lib/email";
-
-const COMPANY_LABELS: Record<string, string> = {
-  forefront: "Forefront Development Ltd",
-  fountain: "Fountain Havens Ltd",
-};
+import { BRANDS, type Company } from "@/lib/billing-format";
 
 // Africa/Lagos is UTC+1 year-round (no DST), so the offset can be hardcoded.
 const LAGOS_OFFSET_MS = 60 * 60 * 1000;
@@ -52,7 +48,7 @@ export async function GET(request: Request) {
 
   await sendDailyDigest(
     (documents ?? []).map((d) => ({
-      company: COMPANY_LABELS[d.company] || d.company,
+      company: BRANDS[d.company as Company]?.account || d.company,
       docType: d.doc_type,
       number: d.number,
       customer: d.customer,

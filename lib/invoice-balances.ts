@@ -1,10 +1,11 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Company } from "./billing-format";
 
 export interface InvoiceRow {
   id: string;
   staffId: string;
-  company: "forefront" | "fountain";
+  company: Company;
   number: string;
   customer: string;
   customerRefId: string | null;

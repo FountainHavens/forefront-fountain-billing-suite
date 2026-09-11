@@ -15,6 +15,7 @@ const ASSET_FILES = {
   ffHeaderReceipt: "ffHeaderReceipt.png",
   ffFooter: "ffFooter.png",
   fhSidebar: "fhSidebar.png",
+  mvLogo: "mvLogo.png",
   fontReg: "fontReg.ttf",
   fontBold: "fontBold.ttf",
   fontItal: "fontItal.ttf",
@@ -68,7 +69,7 @@ async function normalize(bytes) {
 }
 
 /**
- * Renders all 4 real templates (forefront/fountain x invoice/receipt) from a
+ * Renders all 6 real templates (forefront/fountain/mayvees x invoice/receipt) from a
  * fixed fixture and hashes the bytes, comparing against a committed
  * baseline. Guards lib/generator2.js -- the one file that's off-limits to
  * casual edits -- against silent, unintended visual regressions. A
@@ -86,7 +87,7 @@ export async function runPdfStabilityChecks(reporter, { baseUrl, updateGolden })
   const golden = fs.existsSync(GOLDEN_PATH) ? JSON.parse(fs.readFileSync(GOLDEN_PATH, "utf8")) : {};
   const fresh = {};
 
-  for (const company of ["forefront", "fountain"]) {
+  for (const company of ["forefront", "fountain", "mayvees"]) {
     for (const type of ["invoice", "receipt"]) {
       const key = `${company}-${type}`;
       await reporter.check(`PDF byte-stability: ${key}`, async () => {

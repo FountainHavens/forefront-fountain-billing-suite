@@ -14,6 +14,7 @@ import {
   fmt,
   formatDateLabel,
   todayISO,
+  type Company,
   type Currency,
 } from "@/lib/billing-format";
 import type { BillingLineItem } from "@/lib/generator2";
@@ -23,7 +24,6 @@ import { createClient } from "@/lib/supabase/client";
 import { companyThemeVars } from "@/lib/company-theme";
 import CustomerSelector, { type SelectedCustomer } from "@/components/CustomerSelector";
 
-type Company = "forefront" | "fountain";
 type DocType = "invoice" | "receipt";
 
 interface ItemRow {
@@ -337,7 +337,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
       if (doc.customer_ref_id) {
         const { data: cust } = await supabase
           .from("customers")
-          .select("id, name, customer_id, customer_code")
+          .select("id, name, customer_id, customer_code, phone")
           .eq("id", doc.customer_ref_id)
           .single();
         if (cust) {
@@ -346,6 +346,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
             name: cust.name,
             customerId: cust.customer_id,
             customerCode: cust.customer_code,
+            phone: cust.phone,
           };
           setSelectedCustomer(picked);
           setCustomerName(picked.name);
@@ -446,6 +447,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
         customerId: customerId.trim(),
         customerCode: effectiveCustomerCode.trim(),
         customerName: customerName.trim(),
+        customerPhone: selectedCustomer?.phone || "",
         invoiceRef: invoiceRef.trim(),
         relationshipManager: selectedRelationshipManager?.name || "",
         paymentMethod,
@@ -618,6 +620,20 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
                 </span>
                 <span className="co-foot">
                   <span className="co-name">Fountain Havens</span>
+                  <span className="co-tick" />
+                </span>
+              </button>
+              <button
+                type="button"
+                className="co"
+                aria-pressed={company === "mayvees"}
+                onClick={() => handleCompanyChange("mayvees")}
+              >
+                <span className="plate plate-mv">
+                  <span className="pw">MAYVEES</span>
+                </span>
+                <span className="co-foot">
+                  <span className="co-name">Mayvees</span>
                   <span className="co-tick" />
                 </span>
               </button>

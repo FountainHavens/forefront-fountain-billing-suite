@@ -35,7 +35,7 @@ async function main() {
   console.log("Permission matrix (RLS + admin-gated routes)");
   await runPermissionChecks(reporter, { baseUrl });
 
-  console.log("\nPDF byte-stability (4 templates)");
+  console.log("\nPDF byte-stability (6 templates)");
   await runPdfStabilityChecks(reporter, { baseUrl, updateGolden });
 
   const ok = reporter.summary();

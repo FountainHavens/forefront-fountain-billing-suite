@@ -2,7 +2,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import PageHeader from "@/components/PageHeader";
 import DeleteDocumentButton from "@/components/DeleteDocumentButton";
-import { BRANDS } from "@/lib/billing-format";
+import { BRANDS, type Company } from "@/lib/billing-format";
 import { FilterIcon } from "@/components/icons";
 import ExportCsvButton from "./export-csv-button";
 
@@ -48,7 +48,7 @@ export default async function AdminPage({
     ...d,
     amount: d.amount_minor / 100,
     staffName: nameById.get(d.staff_id) || d.staff_id,
-    companyLabel: BRANDS[d.company as "forefront" | "fountain"]?.account || d.company,
+    companyLabel: BRANDS[d.company as Company]?.account || d.company,
   }));
 
   const hasFilters = Boolean(

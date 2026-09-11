@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { sendInstantAlert } from "@/lib/email";
-import { CURRENCY_CODES } from "@/lib/billing-format";
+import { CURRENCY_CODES, COMPANY_LIST } from "@/lib/billing-format";
 
-const COMPANIES = new Set(["forefront", "fountain"]);
+const COMPANIES = new Set<string>(COMPANY_LIST);
 const DOC_TYPES = new Set(["invoice", "receipt"]);
 const CURRENCY_SET = new Set<string>(CURRENCY_CODES);
 
