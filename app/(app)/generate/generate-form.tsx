@@ -71,10 +71,16 @@ function defaultDueDate(installmentIndex: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
+export default function GenerateForm({
+  role,
+  initialCompany = "forefront",
+}: {
+  role: "staff" | "admin";
+  initialCompany?: Company;
+}) {
   const searchParams = useSearchParams();
   const receiptForId = searchParams.get("receiptFor");
-  const [company, setCompany] = useState<Company>("forefront");
+  const [company, setCompany] = useState<Company>(initialCompany);
   const [docType, setDocType] = useState<DocType>("invoice");
   // Starts empty -- the real number is only assigned atomically at submit
   // time (see handleSubmit), not guessed/previewed beforehand.
@@ -1064,7 +1070,7 @@ export default function GenerateForm({ role }: { role: "staff" | "admin" }) {
 
         <aside className="stub">
           <p className="stub-cap">Live preview</p>
-          <div className={`stub-doc ${company === "fountain" ? "fountain" : ""}`} aria-live="polite">
+          <div className={`stub-doc ${company}`} aria-live="polite">
             <div className="stub-head">
               <span className="brand">{BRANDS[company].name.toUpperCase()}</span>
               <span className="doctype">{isReceipt ? "RECEIPT" : "INVOICE"}</span>

@@ -3,20 +3,15 @@
 /*
  * Design system ported verbatim (values, not just vibe) from the legacy
  * prototype at legacy/index.html's <style> block -- that file is the source
- * of truth for the brand look. `.theme.fh` mirrors the original's `body.fh`
- * variable swap that recolors the whole UI to Fountain Havens' navy/gold
- * when that company is selected; applied to a wrapper div instead of body
- * so it's safe to toggle from a client component.
+ * of truth for the brand look. Per-company recoloring now goes through
+ * companyThemeVars() (lib/company-theme.ts) setting these vars inline on a
+ * wrapper div -- no per-company CSS classes.
  */
 :root {
   --deep: #101b3d;
   --accent: #1fa14d;
   --accent-2: #178040;
   --soft: rgba(31, 161, 77, 0.13);
-  --ff-deep: #101b3d;
-  --ff-accent: #1fa14d;
-  --fh-deep: #0a0a52;
-  --fh-accent: #c6952a;
   --paper: #f7f6f3;
   --card: #fff;
   --ink: #1c2230;
@@ -34,18 +29,6 @@
   --pill-overdue: #a3350f;
   --pill-overdue-soft: #fbeee7;
   --sidebar-w: 232px;
-}
-
-/*
- * Legacy class-swap theme (kept until every consumer moves to the inline
- * companyThemeVars() style-prop approach in lib/companies.ts -- see the
- * Sidebar/CompanySwitcher/generate-form redesign). Do not add new usages.
- */
-.theme.fh {
-  --deep: #0a0a52;
-  --accent: #c6952a;
-  --accent-2: #a87f1e;
-  --soft: rgba(198, 149, 42, 0.15);
 }
 
 * {
@@ -641,31 +624,44 @@ a {
   position: relative;
   height: 64px;
   overflow: hidden;
-  background: var(--ff-deep);
+  background: var(--deep);
   transition: background 0.4s;
 }
 .stub-head::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(115deg, color-mix(in srgb, var(--ff-accent) 85%, #fff) 0%, var(--ff-accent) 100%);
+  background: linear-gradient(115deg, color-mix(in srgb, var(--accent) 85%, #fff) 0%, var(--accent) 100%);
   clip-path: polygon(56% 0, 100% 0, 100% 100%, 74% 100%);
   transition: background 0.4s, clip-path 0.4s;
 }
 .stub-doc.fountain .stub-head {
   background: #fff;
-  border-bottom: 4px solid var(--fh-accent);
+  border-bottom: 4px solid var(--accent);
 }
 .stub-doc.fountain .stub-head::after {
-  background: var(--fh-deep);
+  background: var(--deep);
   clip-path: polygon(0 0, 17% 0, 17% 100%, 0 100%);
 }
 .stub-doc.fountain .stub-head .brand {
-  color: var(--fh-deep);
+  color: var(--deep);
   left: calc(17% + 12px);
 }
 .stub-doc.fountain .stub-head .doctype {
-  color: var(--fh-deep);
+  color: var(--deep);
+}
+.stub-doc.mayvees .stub-head {
+  background: #fff;
+  border-bottom: 2px solid var(--deep);
+}
+.stub-doc.mayvees .stub-head::after {
+  content: none;
+}
+.stub-doc.mayvees .stub-head .brand {
+  color: var(--deep);
+}
+.stub-doc.mayvees .stub-head .doctype {
+  color: var(--deep);
 }
 .stub-head .brand {
   position: absolute;
