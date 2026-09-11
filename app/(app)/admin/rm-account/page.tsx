@@ -2,6 +2,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import PageHeader from "@/components/PageHeader";
 import RelationshipManagerIncome from "@/components/RelationshipManagerIncome";
+import RelationshipManagersClient from "./relationship-managers-client";
 import { FilterIcon, DownloadIcon } from "@/components/icons";
 import { BRANDS, COMPANY_LIST } from "@/lib/billing-format";
 import { currentMonthRange, currentQuarterRange, dayBounds } from "@/lib/date-range";
@@ -13,7 +14,7 @@ interface SearchParams {
   to?: string;
 }
 
-export default async function RmIncomePage({
+export default async function RmAccountPage({
   searchParams,
 }: {
   searchParams: Promise<SearchParams>;
@@ -28,7 +29,9 @@ export default async function RmIncomePage({
     .select("id, number, customer, company, amount_minor, currency, created_at, relationship_manager_id")
     // Income is receipts only -- relationship_manager_id is only ever
     // stamped on a receipt (the moment money is collected), never on an
-    // invoice, so doc_type is pinned to "receipt" here on purpose.
+    // invoice, so doc_type is pinned to "receipt" here on purpose. A
+    // customer's starting balance never creates a receipt row either, so
+    // it can never leak into this total.
     .eq("doc_type", "receipt");
   if (params.company) receiptsQuery = receiptsQuery.eq("company", params.company);
   if (gte) receiptsQuery = receiptsQuery.gte("created_at", gte);
@@ -46,11 +49,11 @@ export default async function RmIncomePage({
   return (
     <div className="theme">
       <PageHeader
-        title="RM Income"
-        description="Total amount collected on receipts, attributed to each relationship manager."
+        title="RM Account"
+        description="Everything relationship-manager-related: the team list and the income they've brought in."
         actions={
           <Link
-            href={`/api/rm-income/export${buildQuery({ company: params.company, from: params.from, to: params.to })}`}
+            href={`/api/rm-account/export${buildQuery({ company: params.company, from: params.from, to: params.to })}`}
             className="btn-secondary"
           >
             <DownloadIcon />
@@ -58,6 +61,8 @@ export default async function RmIncomePage({
           </Link>
         }
       />
+
+      <RelationshipManagersClient managers={managers ?? []} />
 
       <div className="panel">
         <form method="get" style={{ display: "flex", flexWrap: "wrap", gap: 13, alignItems: "end" }}>
@@ -85,23 +90,23 @@ export default async function RmIncomePage({
             Filter
           </button>
           {hasFilters && (
-            <Link href="/admin/rm-income" className="hint" style={{ marginBottom: 11 }}>
+            <Link href="/admin/rm-account" className="hint" style={{ marginBottom: 11 }}>
               Clear
             </Link>
           )}
         </form>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 15, marginTop: 15, fontSize: 12.5 }}>
-          <Link href={`/admin/rm-income${buildQuery({ company: params.company })}`} className="section-link">
+          <Link href={`/admin/rm-account${buildQuery({ company: params.company })}`} className="section-link">
             All time
           </Link>
           <Link
-            href={`/admin/rm-income${buildQuery({ company: params.company, from: monthRange.from, to: monthRange.to })}`}
+            href={`/admin/rm-account${buildQuery({ company: params.company, from: monthRange.from, to: monthRange.to })}`}
             className="section-link"
           >
             This month
           </Link>
           <Link
-            href={`/admin/rm-income${buildQuery({ company: params.company, from: quarterRange.from, to: quarterRange.to })}`}
+            href={`/admin/rm-account${buildQuery({ company: params.company, from: quarterRange.from, to: quarterRange.to })}`}
             className="section-link"
           >
             This quarter

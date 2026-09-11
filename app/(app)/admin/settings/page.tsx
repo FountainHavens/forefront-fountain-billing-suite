@@ -1,23 +1,14 @@
-import { createClient } from "@/lib/supabase/server";
 import PageHeader from "@/components/PageHeader";
-import RelationshipManagersClient from "./relationship-managers-client";
+import EmptyState from "@/components/EmptyState";
 
-export default async function SettingsPage() {
-  const supabase = await createClient();
-
-  const { data: managers } = await supabase.from("relationship_managers").select("id, name").order("name");
-
+export default function SettingsPage() {
   return (
     <div className="theme">
       <PageHeader
         title="Settings"
-        description="Relationship managers used across every receipt. Bank accounts moved to their own page."
+        description="Relationship managers moved to RM Account. Bank accounts have their own page."
       />
-      <div className="wrap" style={{ gridTemplateColumns: "1fr" }}>
-        <section>
-          <RelationshipManagersClient managers={managers ?? []} />
-        </section>
-      </div>
+      <EmptyState title="Nothing here yet" description="This page is a placeholder for future settings." />
     </div>
   );
 }

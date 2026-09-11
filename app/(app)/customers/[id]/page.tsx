@@ -41,6 +41,16 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
     totalsByCurrency.set(inv.currency, t);
   }
 
+  // Starting balance nets against invoice balance/status now (oldest
+  // invoice first, same currency only) -- inv.paid above already reflects
+  // whatever got applied. What's left here is only the part that hasn't
+  // been absorbed by an invoice yet, so it's never shown twice.
+  const sameCurrencyInvoiceTotal = invoices
+    .filter((inv) => inv.currency === customer.starting_balance_currency)
+    .reduce((sum, inv) => sum + inv.amount, 0);
+  const startingBalanceMajor = customer.starting_balance_minor / 100;
+  const unappliedStartingBalance = Math.max(startingBalanceMajor - sameCurrencyInvoiceTotal, 0);
+
   return (
     <>
       <PageHeader
@@ -55,7 +65,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
           <span className="n">—</span>
           <h2>Summary</h2>
         </div>
-        {totalsByCurrency.size === 0 && customer.starting_balance_minor === 0 ? (
+        {totalsByCurrency.size === 0 && unappliedStartingBalance === 0 ? (
           <p className="empty-note">No invoices for this customer yet.</p>
         ) : (
           <div className="outstanding-rows">
@@ -71,12 +81,12 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
                 </div>
               );
             })}
-            {customer.starting_balance_minor > 0 && (
+            {unappliedStartingBalance > 0 && (
               <div className="outstanding-row">
-                <span className="outstanding-row-name">Prior to this system</span>
+                <span className="outstanding-row-name">Starting balance not yet applied</span>
                 <span className="outstanding-row-value" style={{ fontSize: 12.5, fontWeight: 600 }}>
                   {CURRENCY_SYMBOLS[customer.starting_balance_currency as Currency] || customer.starting_balance_currency}{" "}
-                  {fmt(customer.starting_balance_minor / 100)} reported
+                  {fmt(unappliedStartingBalance)} — will apply to their next invoice in this currency
                 </span>
               </div>
             )}

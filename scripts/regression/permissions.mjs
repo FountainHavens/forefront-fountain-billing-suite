@@ -11,7 +11,7 @@ import { loginClient, sessionCookieHeader, assert, requireEnv } from "./support.
  *
  * Staff and admin have equal delete/update rights on documents and
  * customers (migration 0014) -- the only remaining admin-only surface is
- * the RM income export and the /admin/* pages themselves, both outside
+ * the RM account export and the /admin/* pages themselves, both outside
  * this file's scope.
  */
 export async function runPermissionChecks(reporter, { baseUrl }) {
@@ -74,13 +74,13 @@ export async function runPermissionChecks(reporter, { baseUrl }) {
       idA = null;
     });
 
-    await reporter.check("staff cannot access the RM income export (admin-only route)", async () => {
-      const res = await fetch(`${baseUrl}/api/rm-income/export`, { headers: sessionCookieHeader(staff.session) });
+    await reporter.check("staff cannot access the RM account export (admin-only route)", async () => {
+      const res = await fetch(`${baseUrl}/api/rm-account/export`, { headers: sessionCookieHeader(staff.session) });
       assert(res.status === 403, `expected 403, got ${res.status}`);
     });
 
-    await reporter.check("admin CAN access the RM income export", async () => {
-      const res = await fetch(`${baseUrl}/api/rm-income/export`, { headers: sessionCookieHeader(admin.session) });
+    await reporter.check("admin CAN access the RM account export", async () => {
+      const res = await fetch(`${baseUrl}/api/rm-account/export`, { headers: sessionCookieHeader(admin.session) });
       assert(res.status === 200, `expected 200, got ${res.status}`);
     });
 

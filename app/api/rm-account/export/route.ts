@@ -54,5 +54,5 @@ export async function GET(request: Request) {
   );
 
   const stamp = new Date().toISOString().slice(0, 10);
-  return csvResponse(`rm-income_${stamp}.csv`, csv);
+  return csvResponse(`rm-account_${stamp}.csv`, csv);
 }
