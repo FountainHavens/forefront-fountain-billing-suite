@@ -71,7 +71,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
   // Fountain owner of the same physical building; a Fountain owner's
   // counterpart is the Mayvees occupant, if that building is managed.
   const unitCodes = (unitsResult.data ?? []).map((u) => u.unit_code);
-  let counterpartByUnitCode = new Map<string, { name: string; refId: string }>();
+  const counterpartByUnitCode = new Map<string, { name: string; refId: string }>();
   if (unitCodes.length) {
     if (isMayvees) {
       const { data: fountainUnits } = await supabase

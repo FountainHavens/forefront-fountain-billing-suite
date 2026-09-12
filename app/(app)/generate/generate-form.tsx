@@ -266,7 +266,7 @@ export default function GenerateForm({
     return () => {
       active = false;
     };
-  }, [selectedCustomer, receiptForUnitId]);
+  }, [selectedCustomer, receiptForUnitId, company]);
 
   const selectedUnit = customerUnits.find((u) => u.id === selectedUnitId) || null;
   const effectiveCustomerCode = selectedUnit ? selectedUnit.unitCode : customerCode;
