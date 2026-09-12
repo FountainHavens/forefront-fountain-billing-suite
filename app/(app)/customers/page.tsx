@@ -193,7 +193,7 @@ export default async function CustomersPage({
                 <th>Customer</th>
                 <th>Customer Code</th>
                 <th>Company</th>
-                <th>Project Code(s)</th>
+                <th>{companyFilter === "mayvees" ? "Unit Number(s)" : "Project Code(s)"}</th>
                 <th>Invoices</th>
                 <th>Outstanding</th>
                 <th>Last activity</th>

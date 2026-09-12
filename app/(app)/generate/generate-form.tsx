@@ -769,7 +769,7 @@ export default function GenerateForm({
 
               {selectedCustomer && customerUnits.length > 0 && (
                 <div className="field" style={{ marginTop: 12 }}>
-                  <label htmlFor="unit">Project Code</label>
+                  <label htmlFor="unit">{company === "mayvees" ? "Unit Number" : "Project Code"}</label>
                   <select id="unit" value={selectedUnitId} onChange={(e) => setSelectedUnitId(e.target.value)}>
                     {customerUnits.length > 1 && <option value="">— Select a unit —</option>}
                     {customerUnits.map((u) => (
@@ -789,10 +789,10 @@ export default function GenerateForm({
 
               {selectedCustomer && customerUnits.length === 0 && (
                 <div className="field" style={{ marginTop: 12 }}>
-                  <label htmlFor="newProjectCode">Project Code</label>
+                  <label htmlFor="newProjectCode">{company === "mayvees" ? "Unit Number" : "Project Code"}</label>
                   <input
                     id="newProjectCode"
-                    placeholder="e.g. TRT-006"
+                    placeholder={company === "mayvees" ? "e.g. JVS-009" : "e.g. TRT-006"}
                     value={newProjectCodeInput}
                     onChange={(e) => setNewProjectCodeInput(e.target.value)}
                   />
@@ -803,7 +803,7 @@ export default function GenerateForm({
                     disabled={addingUnit || !newProjectCodeInput.trim()}
                     onClick={handleAddProjectCode}
                   >
-                    {addingUnit ? "Adding…" : "Add project code"}
+                    {addingUnit ? "Adding…" : company === "mayvees" ? "Add unit number" : "Add project code"}
                   </button>
                   {addUnitError && (
                     <p className="err" style={{ display: "block" }}>
@@ -811,8 +811,8 @@ export default function GenerateForm({
                     </p>
                   )}
                   <p className="hint">
-                    This customer has no project code on file yet — add one before generating a document for them.
-                    It won&apos;t be assigned automatically.
+                    This customer has no {company === "mayvees" ? "unit number" : "project code"} on file yet — add
+                    one before generating a document for them. It won&apos;t be assigned automatically.
                   </p>
                 </div>
               )}

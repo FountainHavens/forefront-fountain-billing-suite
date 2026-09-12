@@ -91,7 +91,9 @@ export default function CustomerSelector({
   async function handleCreate() {
     if (!newName.trim()) return;
     if (!newProjectCode.trim()) {
-      setError("Enter a project code for this customer -- it can't be left blank or assigned automatically.");
+      setError(
+        `Enter a ${isMayvees ? "unit number" : "project code"} for this customer -- it can't be left blank or assigned automatically.`
+      );
       return;
     }
     if (isMayvees && !newClientId.trim()) {
@@ -274,7 +276,7 @@ export default function CustomerSelector({
               )}
               <input
                 type="text"
-                placeholder="Project code (required)"
+                placeholder={isMayvees ? "Unit number (required)" : "Project code (required)"}
                 value={newProjectCode}
                 onChange={(e) => setNewProjectCode(e.target.value)}
               />

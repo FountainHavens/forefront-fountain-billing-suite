@@ -89,7 +89,7 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
       <div className="panel" style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
         <span className="hint" style={{ marginTop: 0 }}>
           Recorded {new Date(doc.created_at).toLocaleDateString()} by {staffProfile?.full_name || "—"}
-          {unit && ` · Project Code ${unit.unit_code}${unit.unit_type ? ` (${unit.unit_type})` : ""}`}
+          {unit && ` · ${isMayvees ? "Unit Number" : "Project Code"} ${unit.unit_code}${unit.unit_type ? ` (${unit.unit_type})` : ""}`}
         </span>
       </div>
 
