@@ -9,11 +9,14 @@ export default function DeleteDocumentButton({
   pdfPath,
   number,
   redirectTo,
+  table = "documents",
 }: {
   documentId: string;
   pdfPath: string | null;
   number: string;
   redirectTo?: string;
+  /** Mayvees lives in its own table. */
+  table?: "documents" | "mayvees_documents";
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -28,7 +31,7 @@ export default function DeleteDocumentButton({
     if (pdfPath) {
       await supabase.storage.from("documents").remove([pdfPath]);
     }
-    const { error: deleteError } = await supabase.from("documents").delete().eq("id", documentId);
+    const { error: deleteError } = await supabase.from(table).delete().eq("id", documentId);
 
     setBusy(false);
     if (deleteError) {

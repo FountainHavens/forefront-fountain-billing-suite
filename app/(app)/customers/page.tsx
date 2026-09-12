@@ -33,6 +33,9 @@ export default async function CustomersPage({
         ? workspaceCompany
         : undefined;
 
+  const wantsDeveloperRows = companyFilter !== "mayvees";
+  const wantsMayveesRows = !companyFilter || companyFilter === "mayvees";
+
   let customersQuery = supabase
     .from("customers")
     .select("id, company, customer_id, customer_code, name, created_at")
@@ -47,11 +50,31 @@ export default async function CustomersPage({
   let unitsQuery = supabase.from("units").select("customer_id, unit_code");
   if (companyFilter) unitsQuery = unitsQuery.eq("company", companyFilter);
 
-  const [{ data: customers }, invoices, { data: units }] = await Promise.all([
-    customersQuery,
-    getInvoicesList(supabase, { company: companyFilter }),
-    unitsQuery,
-  ]);
+  // Mayvees lives in its own tables entirely -- normalized into the same
+  // row shape below (client_id doubles as both customer_id and customer_code,
+  // since Mayvees has no separate "customer code" concept).
+  let mayveesCustomersQuery = supabase.from("mayvees_customers").select("id, client_id, name, created_at").order("name");
+  if (params.q) {
+    mayveesCustomersQuery = mayveesCustomersQuery.or(`name.ilike.%${params.q}%,client_id.ilike.%${params.q}%`);
+  }
+
+  interface DeveloperCustomerRow {
+    id: string;
+    company: string;
+    customer_id: string;
+    customer_code: string;
+    name: string;
+    created_at: string;
+  }
+
+  const [{ data: customers }, invoices, { data: units }, mayveesCustomersResult, mayveesUnitsResult] =
+    await Promise.all([
+      wantsDeveloperRows ? customersQuery : Promise.resolve({ data: [] as DeveloperCustomerRow[] }),
+      getInvoicesList(supabase, { company: companyFilter }),
+      wantsDeveloperRows ? unitsQuery : Promise.resolve({ data: [] as { customer_id: string; unit_code: string }[] }),
+      wantsMayveesRows ? mayveesCustomersQuery : Promise.resolve({ data: [] as { id: string; client_id: string; name: string; created_at: string }[] }),
+      wantsMayveesRows ? supabase.from("mayvees_units").select("occupant_customer_id, unit_code") : Promise.resolve({ data: [] as { occupant_customer_id: string | null; unit_code: string }[] }),
+    ]);
 
   const unitCodesByCustomerId = new Map<string, string[]>();
   for (const u of units ?? []) {
@@ -59,6 +82,22 @@ export default async function CustomersPage({
     list.push(u.unit_code);
     unitCodesByCustomerId.set(u.customer_id, list);
   }
+  for (const u of mayveesUnitsResult.data ?? []) {
+    if (!u.occupant_customer_id) continue;
+    const list = unitCodesByCustomerId.get(u.occupant_customer_id) || [];
+    list.push(u.unit_code);
+    unitCodesByCustomerId.set(u.occupant_customer_id, list);
+  }
+
+  const mayveesCustomers = (mayveesCustomersResult.data ?? []).map((c) => ({
+    id: c.id,
+    company: "mayvees" as const,
+    customer_id: c.client_id,
+    customer_code: c.client_id,
+    name: c.name,
+    created_at: c.created_at,
+  }));
+  const allCustomers = [...(customers ?? []), ...mayveesCustomers];
 
   const statsByCustomerId = new Map<
     string,
@@ -79,16 +118,18 @@ export default async function CustomersPage({
     statsByCustomerId.set(inv.customerRefId, s);
   }
 
-  const rows = (customers ?? []).map((c) => {
-    const s = statsByCustomerId.get(c.id);
-    return {
-      ...c,
-      invoiceCount: s?.count ?? 0,
-      outstanding: s ? Array.from(s.outstandingByCurrency.entries()) : [],
-      lastActivity: s?.lastActivity ?? null,
-      units: unitCodesByCustomerId.get(c.id) ?? [],
-    };
-  });
+  const rows = allCustomers
+    .map((c) => {
+      const s = statsByCustomerId.get(c.id);
+      return {
+        ...c,
+        invoiceCount: s?.count ?? 0,
+        outstanding: s ? Array.from(s.outstandingByCurrency.entries()) : [],
+        lastActivity: s?.lastActivity ?? null,
+        units: unitCodesByCustomerId.get(c.id) ?? [],
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
 
   const hasFilters = Boolean(params.q || params.company);
 
@@ -174,7 +215,7 @@ export default async function CustomersPage({
                   <td>
                     {c.outstanding.length === 0
                       ? "—"
-                      : c.outstanding.map(([cur, amt]) => `${cur} ${fmt(amt)}`).join(", ")}
+                      : c.outstanding.map(([cur, amt]: [string, number]) => `${cur} ${fmt(amt)}`).join(", ")}
                   </td>
                   <td>{c.lastActivity ? new Date(c.lastActivity).toLocaleDateString() : "—"}</td>
                 </tr>

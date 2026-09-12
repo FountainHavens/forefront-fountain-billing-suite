@@ -29,6 +29,9 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
         ? workspaceCompany
         : undefined;
 
+  const wantsDeveloperRows = companyFilter !== "mayvees";
+  const wantsMayveesRows = !companyFilter || companyFilter === "mayvees";
+
   let query = supabase
     .from("documents")
     .select("id, staff_id, company, number, customer, invoice_ref, amount_minor, currency, payment_method, created_at")
@@ -40,16 +43,30 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
   if (params.from) query = query.gte("created_at", params.from);
   if (params.to) query = query.lte("created_at", `${params.to}T23:59:59`);
 
-  const { data: receipts, error } = await query;
+  let mayveesQuery = supabase
+    .from("mayvees_documents")
+    .select("id, staff_id, number, customer, invoice_id, amount_minor, currency, payment_method, created_at")
+    .eq("doc_type", "receipt")
+    .order("created_at", { ascending: false });
+  if (params.q) mayveesQuery = mayveesQuery.or(`customer.ilike.%${params.q}%,number.ilike.%${params.q}%`);
+  if (params.from) mayveesQuery = mayveesQuery.gte("created_at", params.from);
+  if (params.to) mayveesQuery = mayveesQuery.lte("created_at", `${params.to}T23:59:59`);
 
-  const staffIds = Array.from(new Set((receipts ?? []).map((r) => r.staff_id)));
+  const [{ data: developerReceipts, error }, { data: mayveesReceiptsRaw }] = await Promise.all([
+    wantsDeveloperRows ? query : Promise.resolve({ data: [], error: null }),
+    wantsMayveesRows ? mayveesQuery : Promise.resolve({ data: [] }),
+  ]);
+
+  const staffIds = Array.from(
+    new Set([...(developerReceipts ?? []), ...(mayveesReceiptsRaw ?? [])].map((r) => r.staff_id))
+  );
   const { data: profiles } = staffIds.length
     ? await supabase.from("profiles").select("id, full_name").in("id", staffIds)
     : { data: [] };
   const nameById = new Map((profiles ?? []).map((p) => [p.id, p.full_name]));
 
   const invoiceKeys = Array.from(
-    new Set((receipts ?? []).filter((r) => r.invoice_ref).map((r) => `${r.company}::${r.invoice_ref}`))
+    new Set((developerReceipts ?? []).filter((r) => r.invoice_ref).map((r) => `${r.company}::${r.invoice_ref}`))
   );
   let invoiceIdByKey = new Map<string, string>();
   if (invoiceKeys.length > 0) {
@@ -59,10 +76,28 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
       .eq("doc_type", "invoice")
       .in(
         "number",
-        (receipts ?? []).filter((r) => r.invoice_ref).map((r) => r.invoice_ref as string)
+        (developerReceipts ?? []).filter((r) => r.invoice_ref).map((r) => r.invoice_ref as string)
       );
     invoiceIdByKey = new Map((invoices ?? []).map((inv) => [`${inv.company}::${inv.number}`, inv.id]));
   }
+
+  const mayveesInvoiceIds = Array.from(
+    new Set((mayveesReceiptsRaw ?? []).map((r) => r.invoice_id).filter((v): v is string => !!v))
+  );
+  const { data: mayveesInvoices } = mayveesInvoiceIds.length
+    ? await supabase.from("mayvees_documents").select("id, number").in("id", mayveesInvoiceIds)
+    : { data: [] as { id: string; number: string }[] };
+  const mayveesInvoiceNumberById = new Map((mayveesInvoices ?? []).map((inv) => [inv.id, inv.number]));
+
+  const receipts = [
+    ...(developerReceipts ?? []).map((r) => ({ ...r, isMayvees: false as const })),
+    ...(mayveesReceiptsRaw ?? []).map((r) => ({
+      ...r,
+      company: "mayvees" as const,
+      invoice_ref: r.invoice_id ? mayveesInvoiceNumberById.get(r.invoice_id) ?? null : null,
+      isMayvees: true as const,
+    })),
+  ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
   const hasFilters = Boolean(params.q || params.company || params.from || params.to);
 
@@ -117,7 +152,7 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
 
       {error && <p className="err" style={{ display: "block" }}>{error.message}</p>}
 
-      {(receipts ?? []).length === 0 ? (
+      {receipts.length === 0 ? (
         <EmptyState
           title="No receipts yet"
           description="Receipts will appear here once a payment is recorded against an invoice."
@@ -138,8 +173,12 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
               </tr>
             </thead>
             <tbody>
-              {(receipts ?? []).map((r) => {
-                const invoiceId = r.invoice_ref ? invoiceIdByKey.get(`${r.company}::${r.invoice_ref}`) : null;
+              {receipts.map((r) => {
+                const invoiceId = r.isMayvees
+                  ? r.invoice_id
+                  : r.invoice_ref
+                    ? invoiceIdByKey.get(`${r.company}::${r.invoice_ref}`)
+                    : null;
                 return (
                   <tr key={r.id}>
                     <td>

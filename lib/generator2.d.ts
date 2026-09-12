@@ -48,6 +48,8 @@ export interface BillingData {
   customerName: string;
   /** Only rendered by Mayvees' layout, which has a dedicated line for it. */
   customerPhone?: string;
+  /** Only rendered on Mayvees invoices, e.g. "Jan 2026 - Dec 2026". */
+  billingPeriod?: string;
   invoiceRef: string;
   relationshipManager: string;
   paymentMethod: string;

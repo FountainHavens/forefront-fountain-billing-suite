@@ -10,17 +10,27 @@ interface Customer {
   name: string;
   phone: string | null;
   email: string | null;
-  starting_balance_minor: number;
-  starting_balance_currency: string;
+  starting_balance_minor?: number;
+  starting_balance_currency?: string;
 }
 
-export default function CustomerEditClient({ customer }: { customer: Customer }) {
+export default function CustomerEditClient({
+  customer,
+  table = "customers",
+}: {
+  customer: Customer;
+  /** Mayvees lives in its own table -- no starting-balance concept there. */
+  table?: "customers" | "mayvees_customers";
+}) {
   const router = useRouter();
+  const isMayvees = table === "mayvees_customers";
   const [name, setName] = useState(customer.name);
   const [phone, setPhone] = useState(customer.phone || "");
   const [email, setEmail] = useState(customer.email || "");
   const [startingBalance, setStartingBalance] = useState(
-    customer.starting_balance_minor > 0 ? String(customer.starting_balance_minor / 100) : ""
+    customer.starting_balance_minor && customer.starting_balance_minor > 0
+      ? String(customer.starting_balance_minor / 100)
+      : ""
   );
   const [startingBalanceCurrency, setStartingBalanceCurrency] = useState<Currency>(
     (customer.starting_balance_currency as Currency) || "NGN"
@@ -41,14 +51,18 @@ export default function CustomerEditClient({ customer }: { customer: Customer })
 
     const supabase = createClient();
     const { data, error: updateError } = await supabase
-      .from("customers")
-      .update({
-        name: name.trim(),
-        phone: phone.trim() || null,
-        email: email.trim() || null,
-        starting_balance_minor: Math.round(parsedBalance * 100),
-        starting_balance_currency: startingBalanceCurrency,
-      })
+      .from(table)
+      .update(
+        isMayvees
+          ? { name: name.trim(), phone: phone.trim() || null, email: email.trim() || null }
+          : {
+              name: name.trim(),
+              phone: phone.trim() || null,
+              email: email.trim() || null,
+              starting_balance_minor: Math.round(parsedBalance * 100),
+              starting_balance_currency: startingBalanceCurrency,
+            }
+      )
       .eq("id", customer.id)
       .select("id")
       .maybeSingle();
@@ -71,7 +85,7 @@ export default function CustomerEditClient({ customer }: { customer: Customer })
     setDeleting(true);
     setDeleteError(null);
     const supabase = createClient();
-    const { error: deleteErr } = await supabase.from("customers").delete().eq("id", customer.id);
+    const { error: deleteErr } = await supabase.from(table).delete().eq("id", customer.id);
     setDeleting(false);
     if (deleteErr) {
       if (deleteErr.code === "23503") {
@@ -104,33 +118,35 @@ export default function CustomerEditClient({ customer }: { customer: Customer })
           <label htmlFor="custEmail">Email</label>
           <input id="custEmail" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         </div>
-        <div className="field">
-          <label htmlFor="custStartingBalance">Starting balance</label>
-          <div style={{ display: "flex", gap: 8 }}>
-            <select
-              value={startingBalanceCurrency}
-              onChange={(e) => setStartingBalanceCurrency(e.target.value as Currency)}
-              style={{ width: 90, flexShrink: 0 }}
-            >
-              {CURRENCY_CODES.map((code) => (
-                <option key={code} value={code}>
-                  {CURRENCIES[code].symbol}
-                </option>
-              ))}
-            </select>
-            <input
-              id="custStartingBalance"
-              inputMode="decimal"
-              placeholder="0.00"
-              value={startingBalance}
-              onChange={(e) => setStartingBalance(e.target.value)}
-            />
+        {!isMayvees && (
+          <div className="field">
+            <label htmlFor="custStartingBalance">Starting balance</label>
+            <div style={{ display: "flex", gap: 8 }}>
+              <select
+                value={startingBalanceCurrency}
+                onChange={(e) => setStartingBalanceCurrency(e.target.value as Currency)}
+                style={{ width: 90, flexShrink: 0 }}
+              >
+                {CURRENCY_CODES.map((code) => (
+                  <option key={code} value={code}>
+                    {CURRENCIES[code].symbol}
+                  </option>
+                ))}
+              </select>
+              <input
+                id="custStartingBalance"
+                inputMode="decimal"
+                placeholder="0.00"
+                value={startingBalance}
+                onChange={(e) => setStartingBalance(e.target.value)}
+              />
+            </div>
+            <p className="hint">
+              For a customer whose relationship predates this system -- shown as context in their history, never
+              subtracted from a specific invoice&apos;s balance.
+            </p>
           </div>
-          <p className="hint">
-            For a customer whose relationship predates this system -- shown as context in their history, never
-            subtracted from a specific invoice&apos;s balance.
-          </p>
-        </div>
+        )}
         <div style={{ gridColumn: "1 / -1" }}>
           {error && (
             <p className="err" style={{ display: "block" }}>

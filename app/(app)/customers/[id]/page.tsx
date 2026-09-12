@@ -11,24 +11,103 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
   const { id } = await params;
   const supabase = await createClient();
 
-  const { data: customer } = await supabase
+  const { data: developerCustomer } = await supabase
     .from("customers")
     .select("id, company, customer_id, customer_code, name, phone, email, created_at, starting_balance_minor, starting_balance_currency")
     .eq("id", id)
-    .single();
+    .maybeSingle();
 
-  if (!customer) notFound();
+  // Mayvees lives in its own table entirely -- an id that isn't a developer
+  // customer might be one of theirs instead.
+  const { data: mayveesCustomerRow } = developerCustomer
+    ? { data: null as { id: string; client_id: string; name: string; phone: string | null; email: string | null; created_at: string } | null }
+    : await supabase
+        .from("mayvees_customers")
+        .select("id, client_id, name, phone, email, created_at")
+        .eq("id", id)
+        .maybeSingle();
 
-  const [allInvoices, { data: receipts }, { data: units }] = await Promise.all([
+  if (!developerCustomer && !mayveesCustomerRow) notFound();
+
+  const customer = developerCustomer
+    ? developerCustomer
+    : {
+        id: mayveesCustomerRow!.id,
+        company: "mayvees" as const,
+        customer_id: mayveesCustomerRow!.client_id,
+        customer_code: mayveesCustomerRow!.client_id,
+        name: mayveesCustomerRow!.name,
+        phone: mayveesCustomerRow!.phone,
+        email: mayveesCustomerRow!.email,
+        created_at: mayveesCustomerRow!.created_at,
+        starting_balance_minor: 0,
+        starting_balance_currency: "NGN",
+      };
+  const isMayvees = customer.company === "mayvees";
+
+  const [allInvoices, receiptsResult, unitsResult] = await Promise.all([
     getInvoicesList(supabase, { company: customer.company }),
-    supabase
-      .from("documents")
-      .select("id, number, invoice_ref, amount_minor, currency, payment_method, created_at")
-      .eq("doc_type", "receipt")
-      .eq("customer_ref_id", id)
-      .order("created_at", { ascending: false }),
-    supabase.from("units").select("id, unit_code, unit_type").eq("customer_id", id).order("unit_code"),
+    isMayvees
+      ? supabase
+          .from("mayvees_documents")
+          .select("id, number, currency, amount_minor, payment_method, created_at, invoice_id")
+          .eq("doc_type", "receipt")
+          .eq("customer_ref_id", id)
+          .order("created_at", { ascending: false })
+      : supabase
+          .from("documents")
+          .select("id, number, invoice_ref, amount_minor, currency, payment_method, created_at")
+          .eq("doc_type", "receipt")
+          .eq("customer_ref_id", id)
+          .order("created_at", { ascending: false }),
+    isMayvees
+      ? supabase.from("mayvees_units").select("id, unit_code, unit_type").eq("occupant_customer_id", id).order("unit_code")
+      : supabase.from("units").select("id, unit_code, unit_type").eq("customer_id", id).order("unit_code"),
   ]);
+  const receipts = receiptsResult.data;
+
+  // The cross-company link is a live join by unit code -- never a stored
+  // pointer, so it can't go stale. A Mayvees occupant's counterpart is the
+  // Fountain owner of the same physical building; a Fountain owner's
+  // counterpart is the Mayvees occupant, if that building is managed.
+  const unitCodes = (unitsResult.data ?? []).map((u) => u.unit_code);
+  let counterpartByUnitCode = new Map<string, { name: string; refId: string }>();
+  if (unitCodes.length) {
+    if (isMayvees) {
+      const { data: fountainUnits } = await supabase
+        .from("units")
+        .select("unit_code, customer_id")
+        .eq("company", "fountain")
+        .in("unit_code", unitCodes);
+      const ownerIds = [...new Set((fountainUnits ?? []).map((u) => u.customer_id).filter((v): v is string => !!v))];
+      const { data: owners } = ownerIds.length
+        ? await supabase.from("customers").select("id, name, customer_id").in("id", ownerIds)
+        : { data: [] as { id: string; name: string; customer_id: string }[] };
+      const ownerById = new Map((owners ?? []).map((o) => [o.id, o]));
+      for (const u of fountainUnits ?? []) {
+        const owner = u.customer_id ? ownerById.get(u.customer_id) : null;
+        if (owner) counterpartByUnitCode.set(u.unit_code, { name: owner.name, refId: owner.customer_id });
+      }
+    } else {
+      const { data: mayveesUnits } = await supabase
+        .from("mayvees_units")
+        .select("unit_code, occupant_customer_id")
+        .in("unit_code", unitCodes);
+      const occupantIds = [...new Set((mayveesUnits ?? []).map((u) => u.occupant_customer_id).filter((v): v is string => !!v))];
+      const { data: occupants } = occupantIds.length
+        ? await supabase.from("mayvees_customers").select("id, name, client_id").in("id", occupantIds)
+        : { data: [] as { id: string; name: string; client_id: string }[] };
+      const occupantById = new Map((occupants ?? []).map((o) => [o.id, o]));
+      for (const u of mayveesUnits ?? []) {
+        const occupant = u.occupant_customer_id ? occupantById.get(u.occupant_customer_id) : null;
+        if (occupant) counterpartByUnitCode.set(u.unit_code, { name: occupant.name, refId: occupant.client_id });
+      }
+    }
+  }
+  const units = (unitsResult.data ?? []).map((u) => ({
+    ...u,
+    counterpart: counterpartByUnitCode.get(u.unit_code) ?? null,
+  }));
 
   const invoices = allInvoices.filter((inv) => inv.customerRefId === id);
 
@@ -58,7 +137,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
         description={`${customer.customer_id} · ${customer.customer_code} · ${BRANDS[customer.company as Company].account}`}
       />
 
-      <CustomerEditClient customer={customer} />
+      <CustomerEditClient customer={customer} table={isMayvees ? "mayvees_customers" : "customers"} />
 
       <div className="panel">
         <div className="panel-h">
@@ -103,10 +182,16 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
           <p className="empty-note">No units on file for this customer.</p>
         ) : (
           <div className="outstanding-rows">
-            {(units ?? []).map((u) => (
+            {units.map((u) => (
               <div className="outstanding-row" key={u.id}>
                 <span className="outstanding-row-name">{u.unit_code}</span>
-                <span style={{ fontSize: 12.5, color: "var(--muted)" }}>{u.unit_type || "—"}</span>
+                <span style={{ fontSize: 12.5, color: "var(--muted)" }}>
+                  {u.unit_type || "—"}
+                  {u.counterpart &&
+                    (isMayvees
+                      ? ` · Owner: ${u.counterpart.name} (${u.counterpart.refId})`
+                      : ` · Managed by Mayvees · Occupant: ${u.counterpart.name} (${u.counterpart.refId})`)}
+                </span>
               </div>
             ))}
           </div>
@@ -181,7 +266,11 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
                 {(receipts ?? []).map((r) => (
                   <tr key={r.id}>
                     <td>{r.number}</td>
-                    <td>{r.invoice_ref || "—"}</td>
+                    <td>
+                      {"invoice_ref" in r
+                        ? r.invoice_ref || "—"
+                        : invoices.find((inv) => inv.id === r.invoice_id)?.number || "—"}
+                    </td>
                     <td>
                       {CURRENCY_SYMBOLS[r.currency as Currency] || r.currency} {fmt(r.amount_minor / 100)}
                     </td>

@@ -28,6 +28,9 @@ export default async function AdminPage({
     .select("id, full_name")
     .order("full_name");
 
+  const wantsDeveloperRows = params.company !== "mayvees";
+  const wantsMayveesRows = !params.company || params.company === "mayvees";
+
   let query = supabase
     .from("documents")
     .select("id, staff_id, company, doc_type, number, customer, amount_minor, currency, created_at, pdf_path")
@@ -40,16 +43,42 @@ export default async function AdminPage({
   if (params.from) query = query.gte("created_at", params.from);
   if (params.to) query = query.lte("created_at", `${params.to}T23:59:59`);
 
-  const { data: documents, error } = await query;
+  // Mayvees lives in its own table entirely.
+  let mayveesQuery = supabase
+    .from("mayvees_documents")
+    .select("id, staff_id, doc_type, number, customer, amount_minor, currency, created_at, pdf_path")
+    .order("created_at", { ascending: false });
+  if (params.staff) mayveesQuery = mayveesQuery.eq("staff_id", params.staff);
+  if (params.type) mayveesQuery = mayveesQuery.eq("doc_type", params.type);
+  if (params.customer) mayveesQuery = mayveesQuery.ilike("customer", `%${params.customer}%`);
+  if (params.from) mayveesQuery = mayveesQuery.gte("created_at", params.from);
+  if (params.to) mayveesQuery = mayveesQuery.lte("created_at", `${params.to}T23:59:59`);
+
+  const [{ data: documents, error }, mayveesResult] = await Promise.all([
+    wantsDeveloperRows ? query : Promise.resolve({ data: [], error: null }),
+    wantsMayveesRows ? mayveesQuery : Promise.resolve({ data: [], error: null }),
+  ]);
 
   const nameById = new Map((staffList ?? []).map((s) => [s.id, s.full_name]));
 
-  const rows = (documents ?? []).map((d) => ({
+  const developerRows = (documents ?? []).map((d) => ({
     ...d,
     amount: d.amount_minor / 100,
     staffName: nameById.get(d.staff_id) || d.staff_id,
     companyLabel: BRANDS[d.company as Company]?.account || d.company,
+    table: "documents" as const,
   }));
+  const mayveesRows = (mayveesResult.data ?? []).map((d) => ({
+    ...d,
+    company: "mayvees" as const,
+    amount: d.amount_minor / 100,
+    staffName: nameById.get(d.staff_id) || d.staff_id,
+    companyLabel: BRANDS.mayvees.account,
+    table: "mayvees_documents" as const,
+  }));
+  const rows = [...developerRows, ...mayveesRows].sort(
+    (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  );
 
   const hasFilters = Boolean(
     params.staff || params.company || params.type || params.customer || params.from || params.to
@@ -87,6 +116,7 @@ export default async function AdminPage({
                   <option value="">All</option>
                   <option value="forefront">Forefront Development Ltd</option>
                   <option value="fountain">Fountain Havens Ltd</option>
+                  <option value="mayvees">Mayvees Facility Management Company</option>
                 </select>
               </div>
 
@@ -159,7 +189,7 @@ export default async function AdminPage({
                           </Link>{" "}
                           · {row.companyLabel} · {row.customer} · {row.currency} {Number(row.amount).toLocaleString()}
                         </p>
-                        <DeleteDocumentButton documentId={row.id} pdfPath={row.pdf_path} number={row.number} />
+                        <DeleteDocumentButton documentId={row.id} pdfPath={row.pdf_path} number={row.number} table={row.table} />
                       </div>
                     </div>
                   </div>

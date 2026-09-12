@@ -13,33 +13,51 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
   const { id } = await params;
   const supabase = await createClient();
 
-  const { data: doc } = await supabase
+  const { data: developerDoc } = await supabase
     .from("documents")
     .select(
-      "id, company, number, customer, amount_minor, currency, created_at, pdf_path, staff_id, unit_id, customer_ref_id"
+      "id, company, number, customer, amount_minor, currency, created_at, pdf_path, staff_id, unit_id, customer_ref_id, billing_period"
     )
     .eq("id", id)
     .eq("doc_type", "invoice")
-    .single();
+    .maybeSingle();
+
+  const isMayvees = !developerDoc;
+  const doc = developerDoc
+    ? developerDoc
+    : await supabase
+        .from("mayvees_documents")
+        .select("id, number, customer, amount_minor, currency, created_at, pdf_path, staff_id, unit_id, customer_ref_id, billing_period")
+        .eq("id", id)
+        .eq("doc_type", "invoice")
+        .maybeSingle()
+        .then((r) => (r.data ? { ...r.data, company: "mayvees" as const } : null));
 
   if (!doc) notFound();
 
   const [{ data: statusRow }, { data: receipts }, { data: installments }, { data: staffProfile }, { data: unit }] =
     await Promise.all([
-    supabase.from("invoice_status").select("*").eq("invoice_id", doc.id).single(),
+    supabase.from(isMayvees ? "mayvees_invoice_status" : "invoice_status").select("*").eq("invoice_id", doc.id).single(),
+    isMayvees
+      ? supabase
+          .from("mayvees_documents")
+          .select("id, number, amount_minor, currency, payment_method, created_at, staff_id")
+          .eq("doc_type", "receipt")
+          .eq("invoice_id", doc.id)
+          .order("created_at", { ascending: false })
+      : supabase
+          .from("documents")
+          .select("id, number, amount_minor, currency, payment_method, created_at, staff_id")
+          .eq("doc_type", "receipt")
+          .eq("invoice_id", doc.id)
+          .order("created_at", { ascending: false }),
     supabase
-      .from("documents")
-      .select("id, number, amount_minor, currency, payment_method, created_at, staff_id")
-      .eq("doc_type", "receipt")
-      .eq("invoice_id", doc.id)
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("invoice_installments")
+      .from(isMayvees ? "mayvees_invoice_installments" : "invoice_installments")
       .select("installment_number, amount_minor, due_date")
       .eq("invoice_id", doc.id)
       .order("installment_number", { ascending: true }),
     supabase.from("profiles").select("full_name").eq("id", doc.staff_id).single(),
-    supabase.from("units").select("unit_code, unit_type").eq("id", doc.unit_id ?? "").maybeSingle(),
+    supabase.from(isMayvees ? "mayvees_units" : "units").select("unit_code, unit_type").eq("id", doc.unit_id ?? "").maybeSingle(),
   ]);
 
   const paidTotal = (statusRow?.amount_paid_minor ?? 0) / 100;
@@ -84,6 +102,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
               pdfPath={doc.pdf_path}
               number={doc.number}
               redirectTo="/invoices"
+              table={isMayvees ? "mayvees_documents" : "documents"}
             />
           </>
         }

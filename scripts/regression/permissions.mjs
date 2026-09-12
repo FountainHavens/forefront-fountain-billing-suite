@@ -24,6 +24,8 @@ export async function runPermissionChecks(reporter, { baseUrl }) {
   let idA = null; // inserted by staff, under their own identity
   let idB = null; // inserted by admin, standing in for "some other staff member's document"
   let custId = null;
+  let mayveesCustId = null;
+  let mayveesDocId = null;
 
   try {
     await reporter.check("staff can insert their own document", async () => {
@@ -121,9 +123,72 @@ export async function runPermissionChecks(reporter, { baseUrl }) {
       assert((data ?? []).length === 1, "staff delete did not remove the row");
       custId = null;
     });
+
+    // Mayvees lives in its own tables entirely -- same RLS shape (staff/
+    // admin parity on read/update/delete, creator-scoped insert) as the
+    // developers' tables, just on mayvees_customers/mayvees_documents.
+    await reporter.check("admin can create a mayvees customer", async () => {
+      const { data, error } = await admin.client
+        .from("mayvees_customers")
+        .insert({ client_id: `REGRESSION-TEST-MV-${stamp}`, name: "REGRESSION_TEST_MAYVEES_CUSTOMER", created_by: admin.userId })
+        .select("id")
+        .single();
+      assert(!error, error?.message);
+      mayveesCustId = data.id;
+    });
+
+    await reporter.check("staff can update a mayvees customer it didn't create (parity with admin)", async () => {
+      const { data, error } = await staff.client
+        .from("mayvees_customers")
+        .update({ phone: "0000000000" })
+        .eq("id", mayveesCustId)
+        .select("id");
+      assert(!error, error?.message);
+      assert((data ?? []).length === 1, "staff update did not affect the row");
+    });
+
+    await reporter.check("staff can insert their own mayvees document", async () => {
+      const { data, error } = await staff.client
+        .from("mayvees_documents")
+        .insert({
+          doc_type: "invoice",
+          number: `REGRESSION-TEST-MV-DOC-${stamp}`,
+          customer: "REGRESSION_TEST_MAYVEES_CUSTOMER",
+          customer_ref_id: mayveesCustId,
+          amount_minor: 100,
+          currency: "NGN",
+          staff_id: staff.userId,
+        })
+        .select("id")
+        .single();
+      assert(!error, error?.message);
+      mayveesDocId = data.id;
+    });
+
+    await reporter.check("admin can read a mayvees document created by staff (cross-staff visibility)", async () => {
+      const { data, error } = await admin.client.from("mayvees_documents").select("id").eq("id", mayveesDocId).maybeSingle();
+      assert(!error, error?.message);
+      assert(data?.id === mayveesDocId, "row created by staff is not visible to admin");
+    });
+
+    await reporter.check("admin can delete a mayvees document it didn't create", async () => {
+      const { data, error } = await admin.client.from("mayvees_documents").delete().eq("id", mayveesDocId).select("id");
+      assert(!error, error?.message);
+      assert((data ?? []).length === 1, "admin delete did not remove the row");
+      mayveesDocId = null;
+    });
+
+    await reporter.check("staff can delete a mayvees customer it didn't create (parity with admin)", async () => {
+      const { data, error } = await staff.client.from("mayvees_customers").delete().eq("id", mayveesCustId).select("id");
+      assert(!error, error?.message);
+      assert((data ?? []).length === 1, "staff delete did not remove the row");
+      mayveesCustId = null;
+    });
   } finally {
     if (idA) await admin.client.from("documents").delete().eq("id", idA);
     if (idB) await admin.client.from("documents").delete().eq("id", idB);
     if (custId) await admin.client.from("customers").delete().eq("id", custId);
+    if (mayveesDocId) await admin.client.from("mayvees_documents").delete().eq("id", mayveesDocId);
+    if (mayveesCustId) await admin.client.from("mayvees_customers").delete().eq("id", mayveesCustId);
   }
 }

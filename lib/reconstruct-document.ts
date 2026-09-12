@@ -16,6 +16,7 @@ export interface ReconstructableDoc {
   invoice_ref?: string | null;
   payment_method?: string | null;
   relationship_manager_id?: string | null;
+  billing_period?: string | null;
 }
 
 /**
@@ -33,14 +34,27 @@ export async function buildReconstructedBillingData(
   supabase: SupabaseClient,
   doc: ReconstructableDoc
 ): Promise<GenerateDocumentInput> {
+  const isMayvees = doc.company === "mayvees";
+
   const [{ data: customer }, { data: unit }, { data: manager }, { data: bankAccount }] = await Promise.all([
     doc.customer_ref_id
-      ? supabase.from("customers").select("customer_id, customer_code, phone").eq("id", doc.customer_ref_id).maybeSingle()
+      ? isMayvees
+        ? supabase
+            .from("mayvees_customers")
+            .select("client_id, phone")
+            .eq("id", doc.customer_ref_id)
+            .maybeSingle()
+            .then((r) => ({ data: r.data ? { customer_id: r.data.client_id, customer_code: r.data.client_id, phone: r.data.phone } : null }))
+        : supabase.from("customers").select("customer_id, customer_code, phone").eq("id", doc.customer_ref_id).maybeSingle()
       : Promise.resolve({ data: null as { customer_id: string; customer_code: string; phone: string | null } | null }),
     doc.unit_id
-      ? supabase.from("units").select("unit_code").eq("id", doc.unit_id).maybeSingle()
+      ? isMayvees
+        ? supabase.from("mayvees_units").select("unit_code").eq("id", doc.unit_id).maybeSingle()
+        : supabase.from("units").select("unit_code").eq("id", doc.unit_id).maybeSingle()
       : Promise.resolve({ data: null as { unit_code: string } | null }),
-    doc.relationship_manager_id
+    // Mayvees never uses a relationship manager -- purely a sales-commission
+    // concept for the two developers.
+    !isMayvees && doc.relationship_manager_id
       ? supabase.from("relationship_managers").select("name").eq("id", doc.relationship_manager_id).maybeSingle()
       : Promise.resolve({ data: null as { name: string } | null }),
     supabase
@@ -65,6 +79,7 @@ export async function buildReconstructedBillingData(
     customerCode: unit?.unit_code || customer?.customer_code || "",
     customerName: doc.customer,
     customerPhone: customer?.phone || "",
+    billingPeriod: doc.billing_period || undefined,
     invoiceRef: doc.invoice_ref || "",
     relationshipManager: manager?.name || "",
     paymentMethod: doc.payment_method || "",

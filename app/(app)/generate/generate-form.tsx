@@ -99,6 +99,7 @@ export default function GenerateForm({
   const [addingUnit, setAddingUnit] = useState(false);
   const [addUnitError, setAddUnitError] = useState<string | null>(null);
   const [invoiceRef, setInvoiceRef] = useState("");
+  const [billingPeriod, setBillingPeriod] = useState("");
   const [customerInvoices, setCustomerInvoices] = useState<{ id: string; number: string; amount: number; currency: string }[]>([]);
   const [legacyReceiptInvoice, setLegacyReceiptInvoice] = useState<{ id: string; number: string; amount: number; currency: string } | null>(
     null
@@ -244,10 +245,11 @@ export default function GenerateForm({
     }
     let active = true;
     const supabase = createClient();
-    supabase
-      .from("units")
-      .select("id, unit_code, unit_type")
-      .eq("customer_id", selectedCustomer.id)
+    const unitsQuery =
+      company === "mayvees"
+        ? supabase.from("mayvees_units").select("id, unit_code, unit_type").eq("occupant_customer_id", selectedCustomer.id)
+        : supabase.from("units").select("id, unit_code, unit_type").eq("customer_id", selectedCustomer.id);
+    unitsQuery
       .order("unit_code")
       .then(({ data }) => {
         if (!active) return;
@@ -289,12 +291,20 @@ export default function GenerateForm({
     }
     let active = true;
     const supabase = createClient();
-    supabase
-      .from("documents")
-      .select("id, number, amount_minor, currency")
-      .eq("doc_type", "invoice")
-      .eq("company", company)
-      .eq("customer_ref_id", selectedCustomer.id)
+    const invoicesQuery =
+      company === "mayvees"
+        ? supabase
+            .from("mayvees_documents")
+            .select("id, number, amount_minor, currency")
+            .eq("doc_type", "invoice")
+            .eq("customer_ref_id", selectedCustomer.id)
+        : supabase
+            .from("documents")
+            .select("id, number, amount_minor, currency")
+            .eq("doc_type", "invoice")
+            .eq("company", company)
+            .eq("customer_ref_id", selectedCustomer.id);
+    invoicesQuery
       .order("created_at", { ascending: false })
       .then(({ data }) => {
         if (!active) return;
@@ -317,15 +327,26 @@ export default function GenerateForm({
     if (!receiptForId) return;
     const supabase = createClient();
     (async () => {
-      const { data: doc } = await supabase
+      // Mayvees lives in its own table -- try the shared developer ledger
+      // first, then fall back, since this deep link doesn't carry company.
+      const { data: developerDoc } = await supabase
         .from("documents")
         .select("company, number, customer, customer_ref_id, unit_id, currency, amount_minor")
         .eq("id", receiptForId)
-        .single();
+        .maybeSingle();
+      const isMayveesDoc = !developerDoc;
+      const doc = developerDoc
+        ? developerDoc
+        : await supabase
+            .from("mayvees_documents")
+            .select("number, customer, customer_ref_id, unit_id, currency, amount_minor")
+            .eq("id", receiptForId)
+            .single()
+            .then((r) => (r.data ? { ...r.data, company: "mayvees" as const } : null));
       if (!doc) return;
 
       const { data: status } = await supabase
-        .from("invoice_status")
+        .from(isMayveesDoc ? "mayvees_invoice_status" : "invoice_status")
         .select("balance_minor")
         .eq("invoice_id", receiptForId)
         .single();
@@ -341,11 +362,18 @@ export default function GenerateForm({
       ]);
 
       if (doc.customer_ref_id) {
-        const { data: cust } = await supabase
-          .from("customers")
-          .select("id, name, customer_id, customer_code, phone")
-          .eq("id", doc.customer_ref_id)
-          .single();
+        const { data: cust } = isMayveesDoc
+          ? await supabase
+              .from("mayvees_customers")
+              .select("id, name, client_id, phone")
+              .eq("id", doc.customer_ref_id)
+              .single()
+              .then((r) => ({ data: r.data ? { ...r.data, customer_id: r.data.client_id, customer_code: r.data.client_id } : null }))
+          : await supabase
+              .from("customers")
+              .select("id, name, customer_id, customer_code, phone")
+              .eq("id", doc.customer_ref_id)
+              .single();
         if (cust) {
           const picked: SelectedCustomer = {
             id: cust.id,
@@ -421,10 +449,10 @@ export default function GenerateForm({
       let resolvedNumber = number.trim();
       if (numberAuto) {
         const supabaseForNumber = createClient();
-        const { data: nextNumber, error: numberError } = await supabaseForNumber.rpc("next_document_number", {
-          p_company: company,
-          p_doc_type: docType,
-        });
+        const { data: nextNumber, error: numberError } =
+          company === "mayvees"
+            ? await supabaseForNumber.rpc("next_mayvees_document_number", { p_doc_type: docType })
+            : await supabaseForNumber.rpc("next_document_number", { p_company: company, p_doc_type: docType });
         if (numberError || !nextNumber) {
           throw new Error(numberError?.message || "Could not assign a document number.");
         }
@@ -454,6 +482,7 @@ export default function GenerateForm({
         customerCode: effectiveCustomerCode.trim(),
         customerName: customerName.trim(),
         customerPhone: selectedCustomer?.phone || "",
+        billingPeriod: company === "mayvees" && !isReceipt ? billingPeriod.trim() : undefined,
         invoiceRef: invoiceRef.trim(),
         relationshipManager: selectedRelationshipManager?.name || "",
         paymentMethod,
@@ -507,6 +536,7 @@ export default function GenerateForm({
           currency,
           invoice_ref: isReceipt ? invoiceRef.trim() || null : null,
           invoice_id: resolvedInvoiceId,
+          billing_period: company === "mayvees" && !isReceipt ? billingPeriod.trim() || null : null,
           payment_method: isReceipt ? paymentMethod : null,
           relationship_manager_id: isReceipt ? relationshipManagerId || null : null,
           pdf_path: pdfPath,
@@ -521,15 +551,26 @@ export default function GenerateForm({
       if (!isReceipt && installmentsEnabled && installmentAmounts.length > 0) {
         const { id: newInvoiceId } = await res.json();
         const supabase = createClient();
-        await supabase.from("invoice_installments").insert(
-          installmentAmounts.map((amt, i) => ({
-            invoice_id: newInvoiceId,
-            installment_number: i + 1,
-            amount: amt,
-            amount_minor: Math.round(amt * 100),
-            due_date: installmentDueDates[i],
-          }))
-        );
+        if (company === "mayvees") {
+          await supabase.from("mayvees_invoice_installments").insert(
+            installmentAmounts.map((amt, i) => ({
+              invoice_id: newInvoiceId,
+              installment_number: i + 1,
+              amount_minor: Math.round(amt * 100),
+              due_date: installmentDueDates[i],
+            }))
+          );
+        } else {
+          await supabase.from("invoice_installments").insert(
+            installmentAmounts.map((amt, i) => ({
+              invoice_id: newInvoiceId,
+              installment_number: i + 1,
+              amount: amt,
+              amount_minor: Math.round(amt * 100),
+              due_date: installmentDueDates[i],
+            }))
+          );
+        }
       }
 
       setStatus("done");
@@ -569,16 +610,48 @@ export default function GenerateForm({
     const {
       data: { user },
     } = await supabase.auth.getUser();
-    const { data, error: unitError } = await supabase
-      .from("units")
-      .insert({
-        company,
-        customer_id: selectedCustomer.id,
-        unit_code: newProjectCodeInput.trim(),
-        created_by: user!.id,
-      })
-      .select("id, unit_code, unit_type")
-      .single();
+    const unitCode = newProjectCodeInput.trim();
+
+    let data: { id: string; unit_code: string; unit_type: string | null } | null = null;
+    let unitError: { message: string } | null = null;
+    if (company === "mayvees") {
+      // Mayvees lives in its own tables -- attach this occupant to their
+      // building by code, same as the new-customer flow in CustomerSelector.
+      const { data: existingUnit } = await supabase
+        .from("mayvees_units")
+        .select("id, unit_code, unit_type")
+        .eq("unit_code", unitCode)
+        .maybeSingle();
+      if (existingUnit) {
+        ({ data, error: unitError } = await supabase
+          .from("mayvees_units")
+          .update({ occupant_customer_id: selectedCustomer.id })
+          .eq("id", existingUnit.id)
+          .select("id, unit_code, unit_type")
+          .single());
+      } else {
+        ({ data, error: unitError } = await supabase
+          .from("mayvees_units")
+          .insert({
+            occupant_customer_id: selectedCustomer.id,
+            unit_code: unitCode,
+            created_by: user!.id,
+          })
+          .select("id, unit_code, unit_type")
+          .single());
+      }
+    } else {
+      ({ data, error: unitError } = await supabase
+        .from("units")
+        .insert({
+          company,
+          customer_id: selectedCustomer.id,
+          unit_code: unitCode,
+          created_by: user!.id,
+        })
+        .select("id, unit_code, unit_type")
+        .single());
+    }
     setAddingUnit(false);
     if (unitError || !data) {
       setAddUnitError(unitError?.message || "Could not save the project code.");
@@ -743,6 +816,18 @@ export default function GenerateForm({
                   </p>
                 </div>
               )}
+              {company === "mayvees" && !isReceipt && (
+                <div className="field" style={{ marginTop: 12 }}>
+                  <label htmlFor="billingPeriod">Billing Period</label>
+                  <input
+                    id="billingPeriod"
+                    placeholder="e.g. Jan 2026 - Dec 2026"
+                    value={billingPeriod}
+                    onChange={(e) => setBillingPeriod(e.target.value)}
+                  />
+                  <p className="hint">The service-charge period this invoice covers.</p>
+                </div>
+              )}
             </div>
 
             {isReceipt && (
@@ -775,21 +860,23 @@ export default function GenerateForm({
                     )}
                     <p className="hint">A receipt can only be recorded against an invoice already raised for this customer.</p>
                   </div>
-                  <div className="field">
-                    <label htmlFor="relationshipManager">Relationship manager</label>
-                    <select
-                      id="relationshipManager"
-                      value={relationshipManagerId}
-                      onChange={(e) => setRelationshipManagerId(e.target.value)}
-                    >
-                      <option value="">— None —</option>
-                      {relationshipManagers.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                  {company !== "mayvees" && (
+                    <div className="field">
+                      <label htmlFor="relationshipManager">Relationship manager</label>
+                      <select
+                        id="relationshipManager"
+                        value={relationshipManagerId}
+                        onChange={(e) => setRelationshipManagerId(e.target.value)}
+                      >
+                        <option value="">— None —</option>
+                        {relationshipManagers.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                   <div className="field">
                     <label htmlFor="paymentMethod">Payment method</label>
                     <select

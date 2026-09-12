@@ -23,6 +23,9 @@ export async function GET(request: Request) {
         ? workspaceCompany
         : undefined;
 
+  const wantsDeveloperRows = companyFilter !== "mayvees";
+  const wantsMayveesRows = !companyFilter || companyFilter === "mayvees";
+
   let customersQuery = supabase
     .from("customers")
     .select("id, company, customer_id, customer_code, name, phone, email, created_at, starting_balance_minor, starting_balance_currency")
@@ -37,11 +40,37 @@ export async function GET(request: Request) {
   let unitsQuery = supabase.from("units").select("customer_id, unit_code");
   if (companyFilter) unitsQuery = unitsQuery.eq("company", companyFilter);
 
-  const [{ data: customers }, invoices, { data: units }] = await Promise.all([
-    customersQuery,
-    getInvoicesList(supabase, { company: companyFilter }),
-    unitsQuery,
-  ]);
+  let mayveesCustomersQuery = supabase
+    .from("mayvees_customers")
+    .select("id, client_id, name, phone, email, created_at")
+    .order("name");
+  if (q) mayveesCustomersQuery = mayveesCustomersQuery.or(`name.ilike.%${q}%,client_id.ilike.%${q}%`);
+
+  interface DeveloperCustomerRow {
+    id: string;
+    company: string;
+    customer_id: string;
+    customer_code: string;
+    name: string;
+    phone: string | null;
+    email: string | null;
+    created_at: string;
+    starting_balance_minor: number;
+    starting_balance_currency: string;
+  }
+
+  const [{ data: customers }, invoices, { data: units }, mayveesCustomersResult, mayveesUnitsResult] =
+    await Promise.all([
+      wantsDeveloperRows ? customersQuery : Promise.resolve({ data: [] as DeveloperCustomerRow[] }),
+      getInvoicesList(supabase, { company: companyFilter }),
+      wantsDeveloperRows ? unitsQuery : Promise.resolve({ data: [] as { customer_id: string; unit_code: string }[] }),
+      wantsMayveesRows
+        ? mayveesCustomersQuery
+        : Promise.resolve({ data: [] as { id: string; client_id: string; name: string; phone: string | null; email: string | null; created_at: string }[] }),
+      wantsMayveesRows
+        ? supabase.from("mayvees_units").select("occupant_customer_id, unit_code")
+        : Promise.resolve({ data: [] as { occupant_customer_id: string | null; unit_code: string }[] }),
+    ]);
 
   const unitCodesByCustomerId = new Map<string, string[]>();
   for (const u of units ?? []) {
@@ -49,6 +78,26 @@ export async function GET(request: Request) {
     list.push(u.unit_code);
     unitCodesByCustomerId.set(u.customer_id, list);
   }
+  for (const u of mayveesUnitsResult.data ?? []) {
+    if (!u.occupant_customer_id) continue;
+    const list = unitCodesByCustomerId.get(u.occupant_customer_id) || [];
+    list.push(u.unit_code);
+    unitCodesByCustomerId.set(u.occupant_customer_id, list);
+  }
+
+  const mayveesCustomers = (mayveesCustomersResult.data ?? []).map((c) => ({
+    id: c.id,
+    company: "mayvees" as const,
+    customer_id: c.client_id,
+    customer_code: c.client_id,
+    name: c.name,
+    phone: c.phone,
+    email: c.email,
+    created_at: c.created_at,
+    starting_balance_minor: 0,
+    starting_balance_currency: "NGN",
+  }));
+  const allCustomers = [...(customers ?? []), ...mayveesCustomers].sort((a, b) => a.name.localeCompare(b.name));
 
   const statsByCustomerId = new Map<
     string,
@@ -69,7 +118,7 @@ export async function GET(request: Request) {
     statsByCustomerId.set(inv.customerRefId, s);
   }
 
-  const rows = (customers ?? []).map((c) => {
+  const rows = allCustomers.map((c) => {
     const s = statsByCustomerId.get(c.id);
     const outstanding = s
       ? Array.from(s.outstandingByCurrency.entries())

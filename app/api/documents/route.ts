@@ -47,6 +47,7 @@ export async function POST(request: Request) {
     payment_method,
     relationship_manager_id,
     pdf_path,
+    billing_period,
   } = body;
 
   const isOptionalString = (v: unknown) => v === null || v === undefined || typeof v === "string";
@@ -71,35 +72,61 @@ export async function POST(request: Request) {
     !isOptionalString(payment_method) ||
     !isOptionalString(relationship_manager_id) ||
     !isOptionalString(pdf_path) ||
+    !isOptionalString(billing_period) ||
     // A receipt must link to a real invoice -- enforced here at the app
     // layer already; the DB-level NOT NULL check lands once every write
     // path (this being the last one) is confirmed to always send it.
-    (doc_type === "receipt" && !invoice_id)
+    (doc_type === "receipt" && !invoice_id) ||
+    // Mayvees lives in its own table -- customer_ref_id is required there
+    // (not optional/legacy the way the shared documents table allows).
+    (company === "mayvees" && !customer_ref_id)
   ) {
     return NextResponse.json({ error: "Invalid document fields" }, { status: 400 });
   }
 
-  const { data: inserted, error: insertError } = await supabase
-    .from("documents")
-    .insert({
-      staff_id: user.id,
-      company,
-      doc_type,
-      number,
-      customer,
-      customer_ref_id: customer_ref_id || null,
-      unit_id: unit_id || null,
-      amount,
-      amount_minor: typeof amount_minor === "number" ? amount_minor : Math.round(amount * 100),
-      currency,
-      invoice_ref: invoice_ref || null,
-      invoice_id: invoice_id || null,
-      payment_method: payment_method || null,
-      relationship_manager_id: relationship_manager_id || null,
-      pdf_path: pdf_path || null,
-    })
-    .select("id")
-    .single();
+  const resolvedAmountMinor = typeof amount_minor === "number" ? amount_minor : Math.round(amount * 100);
+
+  const { data: inserted, error: insertError } =
+    company === "mayvees"
+      ? await supabase
+          .from("mayvees_documents")
+          .insert({
+            staff_id: user.id,
+            doc_type,
+            number,
+            customer,
+            customer_ref_id,
+            unit_id: unit_id || null,
+            amount_minor: resolvedAmountMinor,
+            currency,
+            invoice_id: invoice_id || null,
+            payment_method: payment_method || null,
+            billing_period: billing_period || null,
+            pdf_path: pdf_path || null,
+          })
+          .select("id")
+          .single()
+      : await supabase
+          .from("documents")
+          .insert({
+            staff_id: user.id,
+            company,
+            doc_type,
+            number,
+            customer,
+            customer_ref_id: customer_ref_id || null,
+            unit_id: unit_id || null,
+            amount,
+            amount_minor: resolvedAmountMinor,
+            currency,
+            invoice_ref: invoice_ref || null,
+            invoice_id: invoice_id || null,
+            payment_method: payment_method || null,
+            relationship_manager_id: relationship_manager_id || null,
+            pdf_path: pdf_path || null,
+          })
+          .select("id")
+          .single();
 
   if (insertError) {
     return NextResponse.json({ error: insertError.message }, { status: 500 });

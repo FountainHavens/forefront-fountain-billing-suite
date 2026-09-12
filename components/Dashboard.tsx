@@ -18,6 +18,9 @@ export default async function Dashboard({
   company?: string;
   isAdmin: boolean;
 }) {
+  const wantsDeveloperCounts = company !== "mayvees";
+  const wantsMayveesCounts = !company || company === "mayvees";
+
   let invoicesThisMonthQuery = supabase
     .from("documents")
     .select("id", { count: "exact", head: true })
@@ -33,13 +36,36 @@ export default async function Dashboard({
     receiptsThisMonthQuery = receiptsThisMonthQuery.eq("company", company);
   }
 
-  const [recentDocs, outstanding, { data: profiles }, invoicesThisMonth, receiptsThisMonth] = await Promise.all([
+  const mayveesInvoicesThisMonthQuery = supabase
+    .from("mayvees_documents")
+    .select("id", { count: "exact", head: true })
+    .eq("doc_type", "invoice")
+    .gte("created_at", startOfMonthISO());
+  const mayveesReceiptsThisMonthQuery = supabase
+    .from("mayvees_documents")
+    .select("id", { count: "exact", head: true })
+    .eq("doc_type", "receipt")
+    .gte("created_at", startOfMonthISO());
+
+  const [
+    recentDocs,
+    outstanding,
+    { data: profiles },
+    invoicesThisMonth,
+    receiptsThisMonth,
+    mayveesInvoicesThisMonth,
+    mayveesReceiptsThisMonth,
+  ] = await Promise.all([
     getRecentDocuments(supabase, 5, { company }),
     getOutstandingInvoices(supabase, { company }),
     supabase.from("profiles").select("id, full_name"),
-    invoicesThisMonthQuery,
-    receiptsThisMonthQuery,
+    wantsDeveloperCounts ? invoicesThisMonthQuery : Promise.resolve({ count: 0 }),
+    wantsDeveloperCounts ? receiptsThisMonthQuery : Promise.resolve({ count: 0 }),
+    wantsMayveesCounts ? mayveesInvoicesThisMonthQuery : Promise.resolve({ count: 0 }),
+    wantsMayveesCounts ? mayveesReceiptsThisMonthQuery : Promise.resolve({ count: 0 }),
   ]);
+  const invoiceCountThisMonth = (invoicesThisMonth.count ?? 0) + (mayveesInvoicesThisMonth.count ?? 0);
+  const receiptCountThisMonth = (receiptsThisMonth.count ?? 0) + (mayveesReceiptsThisMonth.count ?? 0);
 
   const nameById = new Map((profiles ?? []).map((p) => [p.id, p.full_name]));
 
@@ -63,11 +89,11 @@ export default async function Dashboard({
         <div className="stat-row">
           <div className="stat-tile">
             <div className="label">Invoices this month</div>
-            <div className="value">{invoicesThisMonth.count ?? 0}</div>
+            <div className="value">{invoiceCountThisMonth}</div>
           </div>
           <div className="stat-tile">
             <div className="label">Receipts this month</div>
-            <div className="value">{receiptsThisMonth.count ?? 0}</div>
+            <div className="value">{receiptCountThisMonth}</div>
           </div>
           <div className="stat-tile">
             <div className="label">Outstanding invoices</div>

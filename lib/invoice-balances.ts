@@ -29,44 +29,44 @@ export interface InvoiceRow {
 /** @deprecated kept as an alias -- outstanding rows never have status "paid" */
 export type OutstandingInvoice = InvoiceRow;
 
-/**
- * amount_paid / balance / status / plan-vs-actual are all derived by the
- * `invoice_status` DB view (never stored as editable columns) -- this just
- * joins that against the display fields that live on the base row.
- */
-export async function getInvoicesList(
-  supabase: SupabaseClient,
-  opts: { company?: string } = {}
-): Promise<InvoiceRow[]> {
-  let invoicesQuery = supabase
-    .from("documents")
-    .select("id, staff_id, company, number, customer, customer_ref_id, amount_minor, currency, created_at")
-    .eq("doc_type", "invoice")
-    .order("created_at", { ascending: false });
+interface RawInvoice {
+  id: string;
+  staff_id: string;
+  number: string;
+  customer: string;
+  customer_ref_id: string | null;
+  amount_minor: number;
+  currency: string;
+  created_at: string;
+}
 
-  if (opts.company) invoicesQuery = invoicesQuery.eq("company", opts.company);
+interface RawStatus {
+  invoice_id: string;
+  amount_paid_minor: number;
+  balance_minor: number;
+  status: string;
+  plan_matches_total: boolean;
+  on_track: boolean;
+  short_by_minor: number;
+}
 
-  const { data: invoices } = await invoicesQuery;
+interface RawInstallment {
+  invoice_id: string;
+  installment_number: number;
+  amount_minor: number;
+  due_date: string;
+}
 
-  if (!invoices || invoices.length === 0) return [];
+function buildInvoiceRows(
+  company: Company,
+  invoices: RawInvoice[],
+  statusRows: RawStatus[],
+  installments: RawInstallment[]
+): InvoiceRow[] {
+  const statusById = new Map(statusRows.map((s) => [s.invoice_id, s]));
 
-  const ids = invoices.map((inv) => inv.id);
-
-  const { data: statusRows } = await supabase
-    .from("invoice_status")
-    .select("invoice_id, amount_paid_minor, balance_minor, status, plan_matches_total, on_track, short_by_minor")
-    .in("invoice_id", ids);
-
-  const statusById = new Map((statusRows ?? []).map((s) => [s.invoice_id, s]));
-
-  const { data: installments } = await supabase
-    .from("invoice_installments")
-    .select("invoice_id, installment_number, amount_minor, due_date")
-    .in("invoice_id", ids)
-    .order("installment_number", { ascending: true });
-
-  const installmentsByInvoiceId = new Map<string, { installment_number: number; amount_minor: number; due_date: string }[]>();
-  for (const inst of installments ?? []) {
+  const installmentsByInvoiceId = new Map<string, RawInstallment[]>();
+  for (const inst of installments) {
     const list = installmentsByInvoiceId.get(inst.invoice_id) || [];
     list.push(inst);
     installmentsByInvoiceId.set(inst.invoice_id, list);
@@ -95,7 +95,7 @@ export async function getInvoicesList(
     return {
       id: inv.id,
       staffId: inv.staff_id,
-      company: inv.company,
+      company,
       number: inv.number,
       customer: inv.customer,
       customerRefId: inv.customer_ref_id,
@@ -113,6 +113,93 @@ export async function getInvoicesList(
       shortBy: (s?.short_by_minor ?? 0) / 100,
     };
   });
+}
+
+/**
+ * amount_paid / balance / status / plan-vs-actual are all derived by the
+ * `invoice_status` DB view (never stored as editable columns) -- this just
+ * joins that against the display fields that live on the base row.
+ */
+async function getDeveloperInvoicesList(supabase: SupabaseClient, company?: string): Promise<InvoiceRow[]> {
+  let invoicesQuery = supabase
+    .from("documents")
+    .select("id, staff_id, company, number, customer, customer_ref_id, amount_minor, currency, created_at")
+    .eq("doc_type", "invoice")
+    .order("created_at", { ascending: false });
+
+  if (company) invoicesQuery = invoicesQuery.eq("company", company);
+
+  const { data: invoices } = await invoicesQuery;
+  if (!invoices || invoices.length === 0) return [];
+
+  const ids = invoices.map((inv) => inv.id);
+
+  const { data: statusRows } = await supabase
+    .from("invoice_status")
+    .select("invoice_id, amount_paid_minor, balance_minor, status, plan_matches_total, on_track, short_by_minor")
+    .in("invoice_id", ids);
+
+  const { data: installments } = await supabase
+    .from("invoice_installments")
+    .select("invoice_id, installment_number, amount_minor, due_date")
+    .in("invoice_id", ids)
+    .order("installment_number", { ascending: true });
+
+  // Rows can carry either of the two developer companies -- group per row's
+  // own `company` rather than assuming the caller's filter.
+  const byCompany = new Map<string, RawInvoice[]>();
+  for (const inv of invoices) {
+    const list = byCompany.get(inv.company) || [];
+    list.push(inv);
+    byCompany.set(inv.company, list);
+  }
+  const rows: InvoiceRow[] = [];
+  for (const [co, list] of byCompany) {
+    rows.push(...buildInvoiceRows(co as Company, list, statusRows ?? [], installments ?? []));
+  }
+  return rows;
+}
+
+/** Mayvees lives in its own tables entirely -- separate from the developers'. */
+async function getMayveesInvoicesList(supabase: SupabaseClient): Promise<InvoiceRow[]> {
+  const { data: invoices } = await supabase
+    .from("mayvees_documents")
+    .select("id, staff_id, number, customer, customer_ref_id, amount_minor, currency, created_at")
+    .eq("doc_type", "invoice")
+    .order("created_at", { ascending: false });
+
+  if (!invoices || invoices.length === 0) return [];
+
+  const ids = invoices.map((inv) => inv.id);
+
+  const { data: statusRows } = await supabase
+    .from("mayvees_invoice_status")
+    .select("invoice_id, amount_paid_minor, balance_minor, status, plan_matches_total, on_track, short_by_minor")
+    .in("invoice_id", ids);
+
+  const { data: installments } = await supabase
+    .from("mayvees_invoice_installments")
+    .select("invoice_id, installment_number, amount_minor, due_date")
+    .in("invoice_id", ids)
+    .order("installment_number", { ascending: true });
+
+  return buildInvoiceRows("mayvees", invoices, statusRows ?? [], installments ?? []);
+}
+
+export async function getInvoicesList(
+  supabase: SupabaseClient,
+  opts: { company?: string } = {}
+): Promise<InvoiceRow[]> {
+  if (opts.company === "mayvees") return getMayveesInvoicesList(supabase);
+  if (opts.company) return getDeveloperInvoicesList(supabase, opts.company);
+
+  const [developerRows, mayveesRows] = await Promise.all([
+    getDeveloperInvoicesList(supabase),
+    getMayveesInvoicesList(supabase),
+  ]);
+  return [...developerRows, ...mayveesRows].sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
 }
 
 export async function getOutstandingInvoices(
@@ -140,22 +227,51 @@ export async function getRecentDocuments(
   limit: number,
   opts: { company?: string } = {}
 ): Promise<RecentDocument[]> {
-  let query = supabase
-    .from("documents")
-    .select("id, staff_id, company, doc_type, number, customer, amount_minor, currency, created_at")
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  if (opts.company) query = query.eq("company", opts.company);
-  const { data } = await query;
-  return (data ?? []).map((d) => ({
-    id: d.id,
-    staff_id: d.staff_id,
-    company: d.company,
-    doc_type: d.doc_type,
-    number: d.number,
-    customer: d.customer,
-    amount: d.amount_minor / 100,
-    currency: d.currency,
-    created_at: d.created_at,
-  }));
+  async function fromDeveloperTable(): Promise<RecentDocument[]> {
+    let query = supabase
+      .from("documents")
+      .select("id, staff_id, company, doc_type, number, customer, amount_minor, currency, created_at")
+      .order("created_at", { ascending: false })
+      .limit(limit);
+    if (opts.company) query = query.eq("company", opts.company);
+    const { data } = await query;
+    return (data ?? []).map((d) => ({
+      id: d.id,
+      staff_id: d.staff_id,
+      company: d.company,
+      doc_type: d.doc_type,
+      number: d.number,
+      customer: d.customer,
+      amount: d.amount_minor / 100,
+      currency: d.currency,
+      created_at: d.created_at,
+    }));
+  }
+
+  async function fromMayveesTable(): Promise<RecentDocument[]> {
+    const { data } = await supabase
+      .from("mayvees_documents")
+      .select("id, staff_id, doc_type, number, customer, amount_minor, currency, created_at")
+      .order("created_at", { ascending: false })
+      .limit(limit);
+    return (data ?? []).map((d) => ({
+      id: d.id,
+      staff_id: d.staff_id,
+      company: "mayvees",
+      doc_type: d.doc_type,
+      number: d.number,
+      customer: d.customer,
+      amount: d.amount_minor / 100,
+      currency: d.currency,
+      created_at: d.created_at,
+    }));
+  }
+
+  if (opts.company === "mayvees") return fromMayveesTable();
+  if (opts.company) return fromDeveloperTable();
+
+  const [developerRows, mayveesRows] = await Promise.all([fromDeveloperTable(), fromMayveesTable()]);
+  return [...developerRows, ...mayveesRows]
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    .slice(0, limit);
 }

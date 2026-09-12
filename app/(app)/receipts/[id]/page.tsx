@@ -12,26 +12,41 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
   const { id } = await params;
   const supabase = await createClient();
 
-  const { data: doc } = await supabase
+  const { data: developerDoc } = await supabase
     .from("documents")
     .select(
       "id, company, number, customer, invoice_ref, invoice_id, amount_minor, currency, payment_method, relationship_manager_id, unit_id, staff_id, created_at, pdf_path, customer_ref_id"
     )
     .eq("id", id)
     .eq("doc_type", "receipt")
-    .single();
+    .maybeSingle();
+
+  const isMayvees = !developerDoc;
+  const doc = developerDoc
+    ? developerDoc
+    : await supabase
+        .from("mayvees_documents")
+        .select(
+          "id, number, customer, invoice_id, amount_minor, currency, payment_method, unit_id, staff_id, created_at, pdf_path, customer_ref_id"
+        )
+        .eq("id", id)
+        .eq("doc_type", "receipt")
+        .maybeSingle()
+        .then((r) =>
+          r.data ? { ...r.data, company: "mayvees" as const, invoice_ref: null, relationship_manager_id: null } : null
+        );
 
   if (!doc) notFound();
 
   const [{ data: invoice }, { data: staffProfile }, { data: manager }, { data: unit }] = await Promise.all([
     doc.invoice_id
-      ? supabase.from("documents").select("id, number").eq("id", doc.invoice_id).maybeSingle()
+      ? supabase.from(isMayvees ? "mayvees_documents" : "documents").select("id, number").eq("id", doc.invoice_id).maybeSingle()
       : Promise.resolve({ data: null }),
     supabase.from("profiles").select("full_name").eq("id", doc.staff_id).single(),
-    doc.relationship_manager_id
+    !isMayvees && doc.relationship_manager_id
       ? supabase.from("relationship_managers").select("name").eq("id", doc.relationship_manager_id).maybeSingle()
       : Promise.resolve({ data: null }),
-    supabase.from("units").select("unit_code, unit_type").eq("id", doc.unit_id ?? "").maybeSingle(),
+    supabase.from(isMayvees ? "mayvees_units" : "units").select("unit_code, unit_type").eq("id", doc.unit_id ?? "").maybeSingle(),
   ]);
 
   const symbol = CURRENCY_SYMBOLS[doc.currency as Currency] || doc.currency;
@@ -60,7 +75,13 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
             ) : (
               reconstructed && <RegeneratePdfButton data={reconstructed} />
             )}
-            <DeleteDocumentButton documentId={doc.id} pdfPath={doc.pdf_path} number={doc.number} redirectTo="/receipts" />
+            <DeleteDocumentButton
+              documentId={doc.id}
+              pdfPath={doc.pdf_path}
+              number={doc.number}
+              redirectTo="/receipts"
+              table={isMayvees ? "mayvees_documents" : "documents"}
+            />
           </>
         }
       />
@@ -121,10 +142,12 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
             <span className="outstanding-row-name">Payment method</span>
             <span className="outstanding-row-value">{doc.payment_method || "—"}</span>
           </div>
-          <div className="outstanding-row">
-            <span className="outstanding-row-name">Relationship manager</span>
-            <span className="outstanding-row-value">{manager?.name || "—"}</span>
-          </div>
+          {!isMayvees && (
+            <div className="outstanding-row">
+              <span className="outstanding-row-name">Relationship manager</span>
+              <span className="outstanding-row-value">{manager?.name || "—"}</span>
+            </div>
+          )}
         </div>
       </div>
     </>

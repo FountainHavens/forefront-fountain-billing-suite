@@ -28,35 +28,45 @@ export default function CustomerSelector({
   const [open, setOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
+  const [newClientId, setNewClientId] = useState("");
   const [newProjectCode, setNewProjectCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const isMayvees = company === "mayvees";
 
   useEffect(() => {
     let active = true;
     const supabase = createClient();
-    supabase
-      .from("customers")
-      .select("id, name, customer_id, customer_code, phone")
-      .eq("company", company)
-      .order("name")
-      .then(({ data }) => {
-        if (!active) return;
-        setCustomers(
-          (data ?? []).map((c) => ({
-            id: c.id,
-            name: c.name,
-            customerId: c.customer_id,
-            customerCode: c.customer_code,
-            phone: c.phone,
-          }))
-        );
-      });
+    const query = isMayvees
+      ? supabase.from("mayvees_customers").select("id, name, client_id, phone").order("name")
+      : supabase.from("customers").select("id, name, customer_id, customer_code, phone").eq("company", company).order("name");
+    query.then(({ data }) => {
+      if (!active) return;
+      setCustomers(
+        isMayvees
+          ? ((data ?? []) as { id: string; name: string; client_id: string; phone: string | null }[]).map((c) => ({
+              id: c.id,
+              name: c.name,
+              customerId: c.client_id,
+              customerCode: c.client_id,
+              phone: c.phone,
+            }))
+          : ((data ?? []) as { id: string; name: string; customer_id: string; customer_code: string; phone: string | null }[]).map(
+              (c) => ({
+                id: c.id,
+                name: c.name,
+                customerId: c.customer_id,
+                customerCode: c.customer_code,
+                phone: c.phone,
+              })
+            )
+      );
+    });
     return () => {
       active = false;
     };
-  }, [company]);
+  }, [company, isMayvees]);
 
   useEffect(() => {
     if (!open) return;
@@ -84,12 +94,71 @@ export default function CustomerSelector({
       setError("Enter a project code for this customer -- it can't be left blank or assigned automatically.");
       return;
     }
+    if (isMayvees && !newClientId.trim()) {
+      setError("Enter a Client ID -- Mayvees customers aren't numbered automatically.");
+      return;
+    }
     setBusy(true);
     setError(null);
     const supabase = createClient();
     const {
       data: { user },
     } = await supabase.auth.getUser();
+
+    const unitCode = newProjectCode.trim();
+
+    if (isMayvees) {
+      const { data, error: insertError } = await supabase
+        .from("mayvees_customers")
+        .insert({ client_id: newClientId.trim(), name: newName.trim(), created_by: user!.id })
+        .select("id, name, client_id, phone")
+        .single();
+      if (insertError || !data) {
+        setBusy(false);
+        setError(insertError?.message || "Could not create customer.");
+        return;
+      }
+
+      // A Mayvees occupant attaches to their building by unit code -- to an
+      // existing mayvees_units row if one's already on file, or a bare new
+      // one otherwise. The owner (a Fountain customer, if any) is resolved
+      // live by unit code, never stored here.
+      const { data: existingUnit } = await supabase
+        .from("mayvees_units")
+        .select("id")
+        .eq("unit_code", unitCode)
+        .maybeSingle();
+      const { error: unitError } = existingUnit
+        ? await supabase.from("mayvees_units").update({ occupant_customer_id: data.id }).eq("id", existingUnit.id)
+        : await supabase.from("mayvees_units").insert({
+            unit_code: unitCode,
+            occupant_customer_id: data.id,
+            created_by: user!.id,
+          });
+      setBusy(false);
+      if (unitError) {
+        setError(`Customer created, but the project code could not be saved: ${unitError.message}`);
+        return;
+      }
+
+      const picked: SelectedCustomer = {
+        id: data.id,
+        name: data.name,
+        customerId: data.client_id,
+        customerCode: data.client_id,
+        phone: data.phone,
+      };
+      setCustomers((prev) => [...prev, picked].sort((a, b) => a.name.localeCompare(b.name)));
+      onSelect(picked);
+      setCreating(false);
+      setNewName("");
+      setNewClientId("");
+      setNewProjectCode("");
+      setQuery("");
+      setOpen(false);
+      return;
+    }
+
     const { data, error: insertError } = await supabase
       .from("customers")
       .insert({ company, name: newName.trim(), created_by: user!.id })
@@ -104,7 +173,7 @@ export default function CustomerSelector({
     const { error: unitError } = await supabase.from("units").insert({
       company,
       customer_id: data.id,
-      unit_code: newProjectCode.trim(),
+      unit_code: unitCode,
       created_by: user!.id,
     });
     setBusy(false);
@@ -195,6 +264,14 @@ export default function CustomerSelector({
                 onChange={(e) => setNewName(e.target.value)}
                 autoFocus
               />
+              {isMayvees && (
+                <input
+                  type="text"
+                  placeholder="Client ID (required, e.g. MV-CUS-009)"
+                  value={newClientId}
+                  onChange={(e) => setNewClientId(e.target.value)}
+                />
+              )}
               <input
                 type="text"
                 placeholder="Project code (required)"
