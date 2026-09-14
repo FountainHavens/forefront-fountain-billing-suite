@@ -10,6 +10,8 @@ export interface SelectedCustomer {
   customerId: string;
   customerCode: string;
   phone: string | null;
+  /** Mayvees only -- printed on the "Client Address" line. */
+  address?: string | null;
 }
 
 export default function CustomerSelector({
@@ -39,19 +41,22 @@ export default function CustomerSelector({
     let active = true;
     const supabase = createClient();
     const query = isMayvees
-      ? supabase.from("mayvees_customers").select("id, name, client_id, phone").order("name")
+      ? supabase.from("mayvees_customers").select("id, name, client_id, phone, address").order("name")
       : supabase.from("customers").select("id, name, customer_id, customer_code, phone").eq("company", company).order("name");
     query.then(({ data }) => {
       if (!active) return;
       setCustomers(
         isMayvees
-          ? ((data ?? []) as { id: string; name: string; client_id: string; phone: string | null }[]).map((c) => ({
-              id: c.id,
-              name: c.name,
-              customerId: c.client_id,
-              customerCode: c.client_id,
-              phone: c.phone,
-            }))
+          ? ((data ?? []) as { id: string; name: string; client_id: string; phone: string | null; address: string | null }[]).map(
+              (c) => ({
+                id: c.id,
+                name: c.name,
+                customerId: c.client_id,
+                customerCode: c.client_id,
+                phone: c.phone,
+                address: c.address,
+              })
+            )
           : ((data ?? []) as { id: string; name: string; customer_id: string; customer_code: string; phone: string | null }[]).map(
               (c) => ({
                 id: c.id,

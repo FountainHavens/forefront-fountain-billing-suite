@@ -29,6 +29,9 @@ type DocType = "invoice" | "receipt";
 interface ItemRow {
   description: string;
   rawAmount: string;
+  /** Mayvees only -- real Quantity/Unit Price, rawAmount is derived from these. */
+  rawQuantity: string;
+  rawUnitPrice: string;
 }
 
 interface BankAccountOption {
@@ -51,7 +54,11 @@ interface UnitOption {
   unitType: string | null;
 }
 
-function maxItemsFor(type: DocType): number {
+function maxItemsFor(type: DocType, company: Company): number {
+  // The approved Mayvees design has a fixed 4-row table (Quantity/Price
+  // columns), for both invoice and receipt -- not the 3/2 split the other
+  // two companies' templates use.
+  if (company === "mayvees") return 4;
   return type === "receipt" ? 2 : 3;
 }
 
@@ -61,7 +68,7 @@ function parseAmount(raw: string): number {
 
 function resizeItems(items: ItemRow[], size: number): ItemRow[] {
   const next = items.slice(0, size);
-  while (next.length < size) next.push({ description: "", rawAmount: "" });
+  while (next.length < size) next.push({ description: "", rawAmount: "", rawQuantity: "", rawUnitPrice: "" });
   return next;
 }
 
@@ -100,6 +107,7 @@ export default function GenerateForm({
   const [addUnitError, setAddUnitError] = useState<string | null>(null);
   const [invoiceRef, setInvoiceRef] = useState("");
   const [billingPeriod, setBillingPeriod] = useState("");
+  const [dueDate, setDueDate] = useState("");
   const [customerInvoices, setCustomerInvoices] = useState<{ id: string; number: string; amount: number; currency: string }[]>([]);
   const [legacyReceiptInvoice, setLegacyReceiptInvoice] = useState<{ id: string; number: string; amount: number; currency: string } | null>(
     null
@@ -108,7 +116,7 @@ export default function GenerateForm({
   const [relationshipManagerId, setRelationshipManagerId] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("Bank Transfer");
   const [currency, setCurrency] = useState<Currency>("NGN");
-  const [items, setItems] = useState<ItemRow[]>(() => resizeItems([], maxItemsFor("invoice")));
+  const [items, setItems] = useState<ItemRow[]>(() => resizeItems([], maxItemsFor("invoice", initialCompany)));
   const [bankAccounts, setBankAccounts] = useState<BankAccountOption[]>([]);
   const [selectedBankAccountId, setSelectedBankAccountId] = useState("");
   const [signatureName, setSignatureName] = useState("");
@@ -189,10 +197,10 @@ export default function GenerateForm({
     return amounts;
   }, [installmentsEnabled, installmentCount, total]);
 
-  // resize item rows when doc type changes (receipt = 2 rows, invoice = 3), preserving content
+  // resize item rows when doc type or company changes, preserving content
   useEffect(() => {
-    setItems((prev) => resizeItems(prev, maxItemsFor(docType)));
-  }, [docType]);
+    setItems((prev) => resizeItems(prev, maxItemsFor(docType, company)));
+  }, [docType, company]);
 
   // resize the installment due-date list when the chosen count changes, preserving existing dates
   useEffect(() => {
@@ -356,10 +364,12 @@ export default function GenerateForm({
       setDocType("receipt");
       setInvoiceRef(doc.number);
       setCurrency(doc.currency as Currency);
-      setItems([
-        { description: `Payment for Invoice #${doc.number}`, rawAmount: balance ? String(balance) : "" },
-        { description: "", rawAmount: "" },
-      ]);
+      setItems(
+        resizeItems(
+          [{ description: `Payment for Invoice #${doc.number}`, rawAmount: balance ? String(balance) : "", rawQuantity: "", rawUnitPrice: "" }],
+          maxItemsFor("receipt", doc.company as Company)
+        )
+      );
 
       if (doc.customer_ref_id) {
         const { data: cust } = isMayveesDoc
@@ -462,7 +472,14 @@ export default function GenerateForm({
 
       const billingItems: BillingLineItem[] = items.map((it) => {
         const num = parseAmount(it.rawAmount);
-        return { description: it.description, amount: num ? fmt(num) : "" };
+        const base: BillingLineItem = { description: it.description, amount: num ? fmt(num) : "" };
+        if (company === "mayvees") {
+          const qty = parseAmount(it.rawQuantity);
+          const price = parseAmount(it.rawUnitPrice);
+          if (qty) base.quantity = qty;
+          if (price) base.unitPrice = fmt(price);
+        }
+        return base;
       });
 
       let signatureImage: { bytes: Uint8Array; mime: string } | null = null;
@@ -482,6 +499,8 @@ export default function GenerateForm({
         customerCode: effectiveCustomerCode.trim(),
         customerName: customerName.trim(),
         customerPhone: selectedCustomer?.phone || "",
+        customerAddress: selectedCustomer?.address || "",
+        dueDate: company === "mayvees" && !isReceipt ? formatDateLabel(dueDate) || undefined : undefined,
         billingPeriod: company === "mayvees" && !isReceipt ? billingPeriod.trim() : undefined,
         invoiceRef: invoiceRef.trim(),
         relationshipManager: selectedRelationshipManager?.name || "",
@@ -537,6 +556,7 @@ export default function GenerateForm({
           invoice_ref: isReceipt ? invoiceRef.trim() || null : null,
           invoice_id: resolvedInvoiceId,
           billing_period: company === "mayvees" && !isReceipt ? billingPeriod.trim() || null : null,
+          due_date: company === "mayvees" && !isReceipt ? dueDate || null : null,
           payment_method: isReceipt ? paymentMethod : null,
           relationship_manager_id: isReceipt ? relationshipManagerId || null : null,
           pdf_path: pdfPath,
@@ -548,13 +568,31 @@ export default function GenerateForm({
         throw new Error(body.error || "Document generated, but logging it failed.");
       }
 
+      const { id: newDocumentId } = await res.json();
+      const supabase = createClient();
+
+      if (company === "mayvees") {
+        // Real Quantity/Price breakdown, persisted so a later reconstruction
+        // (if the original PDF isn't on file) can show the real line items
+        // instead of a single summarizing line.
+        const itemRows = items
+          .filter((it) => it.description.trim() && parseAmount(it.rawAmount) > 0)
+          .map((it, i) => ({
+            document_id: newDocumentId,
+            description: it.description.trim(),
+            quantity: parseAmount(it.rawQuantity) || 1,
+            unit_price_minor: Math.round((parseAmount(it.rawUnitPrice) || parseAmount(it.rawAmount)) * 100),
+            line_total_minor: Math.round(parseAmount(it.rawAmount) * 100),
+            sort_order: i,
+          }));
+        if (itemRows.length > 0) await supabase.from("mayvees_document_items").insert(itemRows);
+      }
+
       if (!isReceipt && installmentsEnabled && installmentAmounts.length > 0) {
-        const { id: newInvoiceId } = await res.json();
-        const supabase = createClient();
         if (company === "mayvees") {
           await supabase.from("mayvees_invoice_installments").insert(
             installmentAmounts.map((amt, i) => ({
-              invoice_id: newInvoiceId,
+              invoice_id: newDocumentId,
               installment_number: i + 1,
               amount_minor: Math.round(amt * 100),
               due_date: installmentDueDates[i],
@@ -563,7 +601,7 @@ export default function GenerateForm({
         } else {
           await supabase.from("invoice_installments").insert(
             installmentAmounts.map((amt, i) => ({
-              invoice_id: newInvoiceId,
+              invoice_id: newDocumentId,
               installment_number: i + 1,
               amount: amt,
               amount_minor: Math.round(amt * 100),
@@ -818,6 +856,12 @@ export default function GenerateForm({
               )}
               {company === "mayvees" && !isReceipt && (
                 <div className="field" style={{ marginTop: 12 }}>
+                  <label htmlFor="dueDate">Due Date</label>
+                  <input id="dueDate" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+                </div>
+              )}
+              {company === "mayvees" && !isReceipt && (
+                <div className="field" style={{ marginTop: 12 }}>
                   <label htmlFor="billingPeriod">Billing Period</label>
                   <input
                     id="billingPeriod"
@@ -928,20 +972,61 @@ export default function GenerateForm({
                         onChange={(e) => updateItem(i, { description: e.target.value })}
                       />
                     </div>
-                    <div className="field">
-                      <label>Amount</label>
-                      <input
-                        inputMode="decimal"
-                        placeholder="0.00"
-                        value={it.rawAmount}
-                        onChange={(e) => updateItem(i, { rawAmount: e.target.value })}
-                      />
-                    </div>
+                    {company === "mayvees" ? (
+                      <>
+                        <div className="field" style={{ maxWidth: 90 }}>
+                          <label>Qty</label>
+                          <input
+                            inputMode="decimal"
+                            placeholder="1"
+                            value={it.rawQuantity}
+                            onChange={(e) => {
+                              const qty = parseAmount(e.target.value);
+                              const price = parseAmount(it.rawUnitPrice);
+                              updateItem(i, {
+                                rawQuantity: e.target.value,
+                                rawAmount: qty && price ? fmt(qty * price) : it.rawAmount,
+                              });
+                            }}
+                          />
+                        </div>
+                        <div className="field">
+                          <label>Unit Price</label>
+                          <input
+                            inputMode="decimal"
+                            placeholder="0.00"
+                            value={it.rawUnitPrice}
+                            onChange={(e) => {
+                              const price = parseAmount(e.target.value);
+                              const qty = parseAmount(it.rawQuantity);
+                              updateItem(i, {
+                                rawUnitPrice: e.target.value,
+                                rawAmount: qty && price ? fmt(qty * price) : it.rawAmount,
+                              });
+                            }}
+                          />
+                        </div>
+                        <div className="field">
+                          <label>Total</label>
+                          <input value={it.rawAmount ? `${currencySymbol} ${it.rawAmount}` : ""} disabled readOnly />
+                        </div>
+                      </>
+                    ) : (
+                      <div className="field">
+                        <label>Amount</label>
+                        <input
+                          inputMode="decimal"
+                          placeholder="0.00"
+                          value={it.rawAmount}
+                          onChange={(e) => updateItem(i, { rawAmount: e.target.value })}
+                        />
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
               <p className="row-note">
-                {isReceipt ? "Receipts" : "Invoices"} have space for {maxItemsFor(docType)} line items.
+                {isReceipt ? "Receipts" : "Invoices"} have space for {maxItemsFor(docType, company)} line items.
               </p>
               <div className="totalbar">
                 <span>{totalLabel}</span>

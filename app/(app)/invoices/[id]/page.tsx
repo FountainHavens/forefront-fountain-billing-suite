@@ -27,7 +27,9 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
     ? developerDoc
     : await supabase
         .from("mayvees_documents")
-        .select("id, number, customer, amount_minor, currency, created_at, pdf_path, staff_id, unit_id, customer_ref_id, billing_period")
+        .select(
+          "id, number, customer, amount_minor, currency, created_at, pdf_path, staff_id, unit_id, customer_ref_id, billing_period, due_date"
+        )
         .eq("id", id)
         .eq("doc_type", "invoice")
         .maybeSingle()

@@ -25,6 +25,10 @@ export interface BillingLineItem {
   description: string;
   /** Pre-formatted amount string, e.g. "12,345.00" -- the generator concatenates it as-is. */
   amount: string;
+  /** Only rendered by Mayvees' layout, which has real Quantity/Price columns. */
+  quantity?: number;
+  /** Pre-formatted unit price string, e.g. "12,345.00". */
+  unitPrice?: string;
 }
 
 export interface BillingBankDetails {
@@ -48,6 +52,10 @@ export interface BillingData {
   customerName: string;
   /** Only rendered by Mayvees' layout, which has a dedicated line for it. */
   customerPhone?: string;
+  /** Only rendered by Mayvees' layout ("Client Address" line under Bill To). */
+  customerAddress?: string;
+  /** Only rendered on Mayvees invoices -- a real per-invoice due date. */
+  dueDate?: string;
   /** Only rendered on Mayvees invoices, e.g. "Jan 2026 - Dec 2026". */
   billingPeriod?: string;
   invoiceRef: string;

@@ -20,10 +20,20 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
   // Mayvees lives in its own table entirely -- an id that isn't a developer
   // customer might be one of theirs instead.
   const { data: mayveesCustomerRow } = developerCustomer
-    ? { data: null as { id: string; client_id: string; name: string; phone: string | null; email: string | null; created_at: string } | null }
+    ? {
+        data: null as {
+          id: string;
+          client_id: string;
+          name: string;
+          phone: string | null;
+          email: string | null;
+          address: string | null;
+          created_at: string;
+        } | null,
+      }
     : await supabase
         .from("mayvees_customers")
-        .select("id, client_id, name, phone, email, created_at")
+        .select("id, client_id, name, phone, email, address, created_at")
         .eq("id", id)
         .maybeSingle();
 
@@ -39,6 +49,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
         name: mayveesCustomerRow!.name,
         phone: mayveesCustomerRow!.phone,
         email: mayveesCustomerRow!.email,
+        address: mayveesCustomerRow!.address,
         created_at: mayveesCustomerRow!.created_at,
         starting_balance_minor: 0,
         starting_balance_currency: "NGN",

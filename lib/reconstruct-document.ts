@@ -4,6 +4,7 @@ import type { GenerateDocumentInput } from "./generate-document";
 import { amountToWords, CURRENCY_SYMBOLS, fmt, formatDateLabel, type Currency, type Company } from "./billing-format";
 
 export interface ReconstructableDoc {
+  id: string;
   company: Company;
   doc_type: "invoice" | "receipt";
   number: string;
@@ -17,6 +18,7 @@ export interface ReconstructableDoc {
   payment_method?: string | null;
   relationship_manager_id?: string | null;
   billing_period?: string | null;
+  due_date?: string | null;
 }
 
 /**
@@ -36,17 +38,26 @@ export async function buildReconstructedBillingData(
 ): Promise<GenerateDocumentInput> {
   const isMayvees = doc.company === "mayvees";
 
-  const [{ data: customer }, { data: unit }, { data: manager }, { data: bankAccount }] = await Promise.all([
+  const [{ data: customer }, { data: unit }, { data: manager }, { data: bankAccount }, { data: mayveesItems }] = await Promise.all([
     doc.customer_ref_id
       ? isMayvees
         ? supabase
             .from("mayvees_customers")
-            .select("client_id, phone")
+            .select("client_id, phone, address")
             .eq("id", doc.customer_ref_id)
             .maybeSingle()
-            .then((r) => ({ data: r.data ? { customer_id: r.data.client_id, customer_code: r.data.client_id, phone: r.data.phone } : null }))
-        : supabase.from("customers").select("customer_id, customer_code, phone").eq("id", doc.customer_ref_id).maybeSingle()
-      : Promise.resolve({ data: null as { customer_id: string; customer_code: string; phone: string | null } | null }),
+            .then((r) => ({
+              data: r.data
+                ? { customer_id: r.data.client_id, customer_code: r.data.client_id, phone: r.data.phone, address: r.data.address }
+                : null,
+            }))
+        : supabase
+            .from("customers")
+            .select("customer_id, customer_code, phone")
+            .eq("id", doc.customer_ref_id)
+            .maybeSingle()
+            .then((r) => ({ data: r.data ? { ...r.data, address: null as string | null } : null }))
+      : Promise.resolve({ data: null as { customer_id: string; customer_code: string; phone: string | null; address: string | null } | null }),
     doc.unit_id
       ? isMayvees
         ? supabase.from("mayvees_units").select("unit_code").eq("id", doc.unit_id).maybeSingle()
@@ -64,6 +75,15 @@ export async function buildReconstructedBillingData(
       .order("is_default", { ascending: false })
       .limit(1)
       .maybeSingle(),
+    // Mayvees persists real Quantity/Price line items -- reconstruction can
+    // show the genuine breakdown instead of a single summarizing line.
+    isMayvees
+      ? supabase
+          .from("mayvees_document_items")
+          .select("description, quantity, unit_price_minor, line_total_minor")
+          .eq("document_id", doc.id)
+          .order("sort_order", { ascending: true })
+      : Promise.resolve({ data: null as { description: string; quantity: number; unit_price_minor: number; line_total_minor: number }[] | null }),
   ]);
 
   const amount = doc.amount_minor / 100;
@@ -79,16 +99,26 @@ export async function buildReconstructedBillingData(
     customerCode: unit?.unit_code || customer?.customer_code || "",
     customerName: doc.customer,
     customerPhone: customer?.phone || "",
+    customerAddress: customer?.address || undefined,
+    dueDate: doc.due_date ? formatDateLabel(doc.due_date) : undefined,
     billingPeriod: doc.billing_period || undefined,
     invoiceRef: doc.invoice_ref || "",
     relationshipManager: manager?.name || "",
     paymentMethod: doc.payment_method || "",
-    items: [
-      {
-        description: `${docLabel} #${doc.number} (reconstructed copy -- original line items not stored)`,
-        amount: fmt(amount),
-      },
-    ],
+    items:
+      mayveesItems && mayveesItems.length > 0
+        ? mayveesItems.map((it) => ({
+            description: it.description,
+            quantity: it.quantity,
+            unitPrice: fmt(it.unit_price_minor / 100),
+            amount: fmt(it.line_total_minor / 100),
+          }))
+        : [
+            {
+              description: `${docLabel} #${doc.number} (reconstructed copy -- original line items not stored)`,
+              amount: fmt(amount),
+            },
+          ],
     currencySymbol: CURRENCY_SYMBOLS[currency] || currency,
     total: fmt(amount),
     amountInWords: amountToWords(amount, currency),

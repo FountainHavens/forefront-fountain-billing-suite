@@ -10,6 +10,7 @@ interface Customer {
   name: string;
   phone: string | null;
   email: string | null;
+  address?: string | null;
   starting_balance_minor?: number;
   starting_balance_currency?: string;
 }
@@ -27,6 +28,7 @@ export default function CustomerEditClient({
   const [name, setName] = useState(customer.name);
   const [phone, setPhone] = useState(customer.phone || "");
   const [email, setEmail] = useState(customer.email || "");
+  const [address, setAddress] = useState(customer.address || "");
   const [startingBalance, setStartingBalance] = useState(
     customer.starting_balance_minor && customer.starting_balance_minor > 0
       ? String(customer.starting_balance_minor / 100)
@@ -54,7 +56,7 @@ export default function CustomerEditClient({
       .from(table)
       .update(
         isMayvees
-          ? { name: name.trim(), phone: phone.trim() || null, email: email.trim() || null }
+          ? { name: name.trim(), phone: phone.trim() || null, email: email.trim() || null, address: address.trim() || null }
           : {
               name: name.trim(),
               phone: phone.trim() || null,
@@ -118,6 +120,12 @@ export default function CustomerEditClient({
           <label htmlFor="custEmail">Email</label>
           <input id="custEmail" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
         </div>
+        {isMayvees && (
+          <div className="field">
+            <label htmlFor="custAddress">Address</label>
+            <input id="custAddress" value={address} onChange={(e) => setAddress(e.target.value)} />
+          </div>
+        )}
         {!isMayvees && (
           <div className="field">
             <label htmlFor="custStartingBalance">Starting balance</label>
