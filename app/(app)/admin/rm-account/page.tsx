@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import PageHeader from "@/components/PageHeader";
-import RelationshipManagerIncome from "@/components/RelationshipManagerIncome";
 import RelationshipManagersClient from "./relationship-managers-client";
 import { FilterIcon, DownloadIcon } from "@/components/icons";
 import { BRANDS, COMPANY_LIST } from "@/lib/billing-format";
@@ -62,8 +61,6 @@ export default async function RmAccountPage({
         }
       />
 
-      <RelationshipManagersClient managers={managers ?? []} />
-
       <div className="panel">
         <form method="get" style={{ display: "flex", flexWrap: "wrap", gap: 13, alignItems: "end" }}>
           <div className="field" style={{ width: 200 }}>
@@ -114,7 +111,7 @@ export default async function RmAccountPage({
         </div>
       </div>
 
-      <RelationshipManagerIncome
+      <RelationshipManagersClient
         managers={managers ?? []}
         receipts={(receipts ?? []).map((r) => ({ ...r, amount: r.amount_minor / 100 }))}
       />

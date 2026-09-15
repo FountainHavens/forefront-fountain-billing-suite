@@ -1,15 +1,33 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
+import { BRANDS, CURRENCY_SYMBOLS, fmt, type Company, type Currency } from "@/lib/billing-format";
 
 interface RelationshipManager {
   id: string;
   name: string;
 }
 
-export default function RelationshipManagersClient({ managers }: { managers: RelationshipManager[] }) {
+interface ReceiptRow {
+  id: string;
+  number: string;
+  customer: string;
+  company: string;
+  amount: number;
+  currency: string;
+  created_at: string;
+  relationship_manager_id: string | null;
+}
+
+export default function RelationshipManagersClient({
+  managers,
+  receipts,
+}: {
+  managers: RelationshipManager[];
+  receipts: ReceiptRow[];
+}) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -32,7 +50,9 @@ export default function RelationshipManagersClient({ managers }: { managers: Rel
     router.refresh();
   }
 
-  async function handleDelete(id: string) {
+  async function handleDelete(e: MouseEvent, id: string) {
+    e.preventDefault();
+    e.stopPropagation();
     setBusy(true);
     setError(null);
     const supabase = createClient();
@@ -44,6 +64,21 @@ export default function RelationshipManagersClient({ managers }: { managers: Rel
     }
     router.refresh();
   }
+
+  const byManager = new Map<string, ReceiptRow[]>();
+  for (const r of receipts) {
+    const key = r.relationship_manager_id ?? "unassigned";
+    const list = byManager.get(key) || [];
+    list.push(r);
+    byManager.set(key, list);
+  }
+
+  const rows = [
+    ...managers.map((m) => ({ id: m.id, name: m.name, receipts: byManager.get(m.id) || [], deletable: true })),
+    ...(byManager.has("unassigned")
+      ? [{ id: "unassigned", name: "Unassigned", receipts: byManager.get("unassigned")!, deletable: false }]
+      : []),
+  ];
 
   return (
     <div className="panel">
@@ -65,30 +100,69 @@ export default function RelationshipManagersClient({ managers }: { managers: Rel
           {error}
         </p>
       )}
-      {managers.length === 0 ? (
+      {rows.length === 0 ? (
         <p className="empty-note">No relationship managers added yet.</p>
       ) : (
-        <div className="table-wrap">
-          <table className="data">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {managers.map((m) => (
-                <tr key={m.id}>
-                  <td>{m.name}</td>
-                  <td>
-                    <button type="button" className="btn-secondary" disabled={busy} onClick={() => handleDelete(m.id)}>
-                      Delete
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          {rows.map((row) => {
+            const totalsByCurrency = new Map<string, number>();
+            for (const r of row.receipts) {
+              totalsByCurrency.set(r.currency, (totalsByCurrency.get(r.currency) || 0) + Number(r.amount));
+            }
+            return (
+              <details key={row.id} className="panel" style={{ padding: "13px 17px" }}>
+                <summary style={{ cursor: "pointer", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                  <span style={{ fontWeight: 600 }}>{row.name}</span>
+                  <span style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                    <span style={{ fontSize: 12.5, color: "var(--muted)" }}>
+                      {row.receipts.length === 0
+                        ? "No receipts yet"
+                        : Array.from(totalsByCurrency.entries())
+                            .map(([cur, amt]) => `${CURRENCY_SYMBOLS[cur as Currency] || cur} ${fmt(amt)}`)
+                            .join(" · ")}
+                      {row.receipts.length > 0 ? ` · ${row.receipts.length} receipt${row.receipts.length === 1 ? "" : "s"}` : ""}
+                    </span>
+                    {row.deletable && (
+                      <button type="button" className="btn-secondary" disabled={busy} onClick={(e) => handleDelete(e, row.id)}>
+                        Delete
+                      </button>
+                    )}
+                  </span>
+                </summary>
+                {row.receipts.length > 0 && (
+                  <div className="table-wrap" style={{ marginTop: 11 }}>
+                    <table className="data">
+                      <thead>
+                        <tr>
+                          <th>Receipt No.</th>
+                          <th>Customer</th>
+                          <th>Company</th>
+                          <th>Amount</th>
+                          <th>Date</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {row.receipts
+                          .slice()
+                          .sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
+                          .map((r) => (
+                            <tr key={r.id}>
+                              <td>{r.number}</td>
+                              <td>{r.customer}</td>
+                              <td>{BRANDS[r.company as Company]?.account || r.company}</td>
+                              <td>
+                                {CURRENCY_SYMBOLS[r.currency as Currency] || r.currency} {fmt(Number(r.amount))}
+                              </td>
+                              <td>{new Date(r.created_at).toLocaleDateString()}</td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </details>
+            );
+          })}
         </div>
       )}
     </div>
