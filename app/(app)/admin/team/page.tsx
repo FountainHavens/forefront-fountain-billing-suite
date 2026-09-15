@@ -31,7 +31,7 @@ export default async function TeamPage() {
   return (
     <div className="theme">
       <PageHeader title="Team" description="Manage staff accounts, roles, and access." />
-      <div className="wrap" style={{ gridTemplateColumns: "1fr" }}>
+      <div className="wrap" style={{ gridTemplateColumns: "minmax(0, 1fr)" }}>
         <section>
           <TeamMembersClient staff={staff} />
         </section>

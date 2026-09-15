@@ -87,7 +87,7 @@ export default async function AdminPage({
   return (
     <div className="theme">
       <PageHeader title="Audit Log" description="Every generated invoice and receipt, in one append-only log." />
-      <div className="wrap" style={{ gridTemplateColumns: "1fr" }}>
+      <div className="wrap" style={{ gridTemplateColumns: "minmax(0, 1fr)" }}>
         <section>
           <div className="panel">
             <div className="panel-h" style={{ justifyContent: "space-between", display: "flex", width: "100%" }}>

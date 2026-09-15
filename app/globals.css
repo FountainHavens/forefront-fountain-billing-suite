@@ -15,8 +15,13 @@
   --paper: #f7f6f3;
   --card: #fff;
   --ink: #1c2230;
-  --muted: #727787;
-  --faint: #9aa0ae;
+  /* Darkened from #727787/#9aa0ae -- both were below 4.5:1 text contrast on
+     --paper/--card (measured 4.13:1 and 2.42:1). --muted now clears 4.5:1
+     everywhere it's used as real text; --faint is kept a shade lighter but
+     only for decorative/non-text use (borders, icons) since nothing here
+     needs it as body text anymore. */
+  --muted: #696e7d;
+  --faint: #82899b;
   --line: #e7e4de;
   --line-2: #efede7;
   --field: #fbfaf8;
@@ -52,6 +57,18 @@ body {
 
 a {
   color: inherit;
+}
+
+/* Baseline focus-visible for every link/button that doesn't define its own
+   (sidebar links, section-links, table-row links, pagination, etc.) --
+   more specific rules like .btn-primary:focus-visible still win since a
+   class selector outranks this bare-tag one. Without this, those controls
+   fell back to a native default outline the surrounding CSS never set on
+   purpose -- inconsistent, and not visible against every background. */
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--deep);
+  outline-offset: 2px;
 }
 
 /* ---- masthead: simple top bar, theme-aware ---- */
@@ -158,7 +175,7 @@ a {
 }
 @media (max-width: 900px) {
   .wrap {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .stub {
     position: static;
@@ -517,7 +534,12 @@ a {
   gap: 9px;
   border: 0;
   border-radius: 13px;
-  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 92%, #fff) 0%, var(--accent) 45%, var(--accent-2) 100%);
+  /* Built from --accent-2 (5:1 on white), not --accent (only 3.35:1) --
+     the old highlight stop mixed --accent toward white, which dropped the
+     button's white text under 4.5:1 across most of its surface. Darkening
+     toward black instead of lightening toward white keeps every stop at
+     --accent-2 or darker, so the white text stays compliant everywhere. */
+  background: linear-gradient(135deg, var(--accent-2) 0%, color-mix(in srgb, var(--accent-2) 78%, #000) 100%);
   color: #fff;
   font: 600 15.5px/1 inherit;
   padding: 17px;
@@ -526,7 +548,7 @@ a {
   transition: background 0.18s, transform 0.12s, box-shadow 0.18s;
 }
 .btn-primary:hover {
-  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-2) 100%);
+  background: linear-gradient(135deg, var(--accent-2) 0%, color-mix(in srgb, var(--accent-2) 65%, #000) 100%);
   transform: translateY(-1px);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25), 0 14px 30px -6px var(--soft), 0 4px 10px rgba(16, 27, 61, 0.1);
 }
@@ -783,6 +805,12 @@ table.data tbody tr:hover td:first-child {
   margin-bottom: 17px;
 }
 .stat-tile {
+  /* min-width: 0 overrides the grid item's default min-width: auto, which
+     otherwise sizes the track to the long unbroken total (e.g.
+     "N1,426,166,666.67") and forces the whole page wider than the
+     viewport on narrow screens -- confirmed via a real 390px-viewport
+     measurement (scrollWidth 935 vs clientWidth 390) before this fix. */
+  min-width: 0;
   background: var(--card);
   border: 1px solid var(--line);
   border-radius: 14px;
@@ -802,6 +830,7 @@ table.data tbody tr:hover td:first-child {
   font-size: 22px;
   color: var(--deep);
   margin-top: 6px;
+  overflow-wrap: anywhere;
 }
 .outstanding-rows {
   display: flex;
@@ -859,6 +888,7 @@ table.data tbody tr:hover td:first-child {
   font-weight: 600;
   color: var(--accent-2);
   text-decoration: none;
+  white-space: nowrap;
 }
 .section-link:hover {
   text-decoration: underline;
@@ -908,8 +938,8 @@ table.data tbody tr:hover td:first-child {
   color: var(--deep);
 }
 .timeline-time {
-  font-size: 11px;
-  color: var(--faint);
+  font-size: 12px;
+  color: var(--muted);
   white-space: nowrap;
   flex: 0 0 auto;
 }
@@ -1124,7 +1154,7 @@ table.data tbody tr:hover td:first-child {
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--faint);
+  color: var(--muted);
   margin: 16px 12px 4px;
 }
 

@@ -98,7 +98,7 @@ export default async function Dashboard({
   const companiesToShow: Company[] = company ? [company as Company] : COMPANY_LIST;
 
   return (
-    <div className="wrap" style={{ gridTemplateColumns: "1fr" }}>
+    <div className="wrap" style={{ gridTemplateColumns: "minmax(0, 1fr)" }}>
       <section>
         <div className="stat-row">
           <div className="stat-tile">
