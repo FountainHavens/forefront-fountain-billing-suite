@@ -3,7 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import PageHeader from "@/components/PageHeader";
 import Dashboard from "@/components/Dashboard";
 
-export default async function Home() {
+export default async function Home({ searchParams }: { searchParams: Promise<{ page?: string }> }) {
+  const params = await searchParams;
   const supabase = await createClient();
 
   const {
@@ -28,7 +29,7 @@ export default async function Home() {
         title="Overview"
         description={`Welcome back${profile?.full_name ? ", " + profile.full_name : ""}`}
       />
-      <Dashboard supabase={supabase} company={company} isAdmin={isAdmin} />
+      <Dashboard supabase={supabase} company={company} isAdmin={isAdmin} page={Number(params.page) || 1} />
     </>
   );
 }

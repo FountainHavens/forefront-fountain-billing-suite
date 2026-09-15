@@ -7,10 +7,14 @@ import { FilterIcon, DownloadIcon } from "@/components/icons";
 import { BRANDS, COMPANY_LIST, fmt, type Company } from "@/lib/billing-format";
 import { getInvoicesList } from "@/lib/invoice-balances";
 import { buildQuery } from "@/lib/query-string";
+import Pagination from "@/components/Pagination";
+
+const PAGE_SIZE = 10;
 
 interface SearchParams {
   q?: string;
   company?: string;
+  page?: string;
 }
 
 export default async function CustomersPage({
@@ -118,7 +122,7 @@ export default async function CustomersPage({
     statsByCustomerId.set(inv.customerRefId, s);
   }
 
-  const rows = allCustomers
+  const allRows = allCustomers
     .map((c) => {
       const s = statsByCustomerId.get(c.id);
       return {
@@ -130,6 +134,11 @@ export default async function CustomersPage({
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
+
+  const totalPages = Math.max(1, Math.ceil(allRows.length / PAGE_SIZE));
+  const page = Math.min(Math.max(1, Number(params.page) || 1), totalPages);
+  const rows = allRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const buildPageHref = (p: number) => `/customers${buildQuery({ q: params.q, company: params.company, page: String(p) })}`;
 
   const hasFilters = Boolean(params.q || params.company);
 
@@ -180,12 +189,13 @@ export default async function CustomersPage({
         </form>
       </div>
 
-      {rows.length === 0 ? (
+      {allRows.length === 0 ? (
         <EmptyState
           title="No customers yet"
           description="Customers are added automatically the first time you generate a document for them — or add one directly from the invoice form."
         />
       ) : (
+        <>
         <div className="table-wrap">
           <table className="data">
             <thead>
@@ -223,6 +233,8 @@ export default async function CustomersPage({
             </tbody>
           </table>
         </div>
+        <Pagination page={page} totalPages={totalPages} buildHref={buildPageHref} />
+        </>
       )}
     </>
   );

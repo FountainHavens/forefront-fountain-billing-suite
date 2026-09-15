@@ -2,7 +2,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import Link from "next/link";
 import { getOutstandingInvoices, getRecentDocuments } from "@/lib/invoice-balances";
 import { BRANDS, COMPANY_LIST, CURRENCY_SYMBOLS, fmt, type Company, type Currency } from "@/lib/billing-format";
+import { buildQuery } from "@/lib/query-string";
 import StatusPill from "./StatusPill";
+import Pagination from "./Pagination";
+
+const OUTSTANDING_PAGE_SIZE = 5;
 
 function startOfMonthISO(): string {
   const d = new Date();
@@ -13,10 +17,12 @@ export default async function Dashboard({
   supabase,
   company,
   isAdmin,
+  page = 1,
 }: {
   supabase: SupabaseClient;
   company?: string;
   isAdmin: boolean;
+  page?: number;
 }) {
   const wantsDeveloperCounts = company !== "mayvees";
   const wantsMayveesCounts = !company || company === "mayvees";
@@ -80,6 +86,14 @@ export default async function Dashboard({
     totalsByCompanyCurrency.set(key, (totalsByCompanyCurrency.get(key) || 0) + inv.balance);
     totalsByCurrency.set(inv.currency, (totalsByCurrency.get(inv.currency) || 0) + inv.balance);
   }
+
+  const outstandingTotalPages = Math.max(1, Math.ceil(outstanding.length / OUTSTANDING_PAGE_SIZE));
+  const outstandingPage = Math.min(Math.max(1, page), outstandingTotalPages);
+  const outstandingPageRows = outstanding.slice(
+    (outstandingPage - 1) * OUTSTANDING_PAGE_SIZE,
+    outstandingPage * OUTSTANDING_PAGE_SIZE
+  );
+  const buildOutstandingPageHref = (p: number) => `/${buildQuery({ page: String(p) })}`;
 
   const companiesToShow: Company[] = company ? [company as Company] : COMPANY_LIST;
 
@@ -192,7 +206,7 @@ export default async function Dashboard({
                   </tr>
                 </thead>
                 <tbody>
-                  {outstanding.map((inv) => (
+                  {outstandingPageRows.map((inv) => (
                     <tr key={inv.id}>
                       <td>{BRANDS[inv.company].account}</td>
                       <td>{inv.number}</td>
@@ -222,6 +236,7 @@ export default async function Dashboard({
             </div>
           )}
         </div>
+        <Pagination page={outstandingPage} totalPages={outstandingTotalPages} buildHref={buildOutstandingPageHref} />
 
         <div className="panel">
           <div className="panel-h">
