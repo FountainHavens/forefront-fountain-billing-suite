@@ -189,7 +189,7 @@ export default async function AdminPage({
                           </Link>{" "}
                           · {row.companyLabel} · {row.customer} · {row.currency} {Number(row.amount).toLocaleString()}
                         </p>
-                        <DeleteDocumentButton documentId={row.id} pdfPath={row.pdf_path} number={row.number} table={row.table} />
+                        <DeleteDocumentButton documentId={row.id} number={row.number} table={row.table} />
                       </div>
                     </div>
                   </div>

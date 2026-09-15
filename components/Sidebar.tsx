@@ -19,6 +19,7 @@ const ADMIN_NAV = [
   { href: "/admin/team", label: "Team" },
   { href: "/admin", label: "Audit Log" },
   { href: "/admin/rm-account", label: "RM Account" },
+  { href: "/admin/trash", label: "Trash" },
   { href: "/admin/settings", label: "Settings" },
 ];
 

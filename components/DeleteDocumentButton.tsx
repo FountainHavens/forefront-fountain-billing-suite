@@ -6,13 +6,11 @@ import { createClient } from "@/lib/supabase/client";
 
 export default function DeleteDocumentButton({
   documentId,
-  pdfPath,
   number,
   redirectTo,
   table = "documents",
 }: {
   documentId: string;
-  pdfPath: string | null;
   number: string;
   redirectTo?: string;
   /** Mayvees lives in its own table. */
@@ -23,15 +21,20 @@ export default function DeleteDocumentButton({
   const [error, setError] = useState<string | null>(null);
 
   async function handleDelete() {
-    if (!confirm(`Delete ${number}? This can't be undone.`)) return;
+    if (!confirm(`Move ${number} to Trash? An admin can restore it from Admin → Trash.`)) return;
     setBusy(true);
     setError(null);
 
+    // Soft delete -- the row (and its stored PDF, untouched here) moves to
+    // Trash instead of being destroyed, so a mistaken click is recoverable.
     const supabase = createClient();
-    if (pdfPath) {
-      await supabase.storage.from("documents").remove([pdfPath]);
-    }
-    const { error: deleteError } = await supabase.from(table).delete().eq("id", documentId);
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    const { error: deleteError } = await supabase
+      .from(table)
+      .update({ deleted_at: new Date().toISOString(), deleted_by: user?.id ?? null })
+      .eq("id", documentId);
 
     setBusy(false);
     if (deleteError) {

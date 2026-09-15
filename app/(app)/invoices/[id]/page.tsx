@@ -101,7 +101,6 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
             )}
             <DeleteDocumentButton
               documentId={doc.id}
-              pdfPath={doc.pdf_path}
               number={doc.number}
               redirectTo="/invoices"
               table={isMayvees ? "mayvees_documents" : "documents"}

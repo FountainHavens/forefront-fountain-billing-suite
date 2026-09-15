@@ -62,6 +62,33 @@ export async function runPermissionChecks(reporter, { baseUrl }) {
       assert(data?.id === idB, "row created by admin is not visible to staff");
     });
 
+    await reporter.check("soft-deleting a document hides it from the documents view, restoring brings it back", async () => {
+      const { error: softDeleteErr } = await staff.client
+        .from("documents")
+        .update({ deleted_at: new Date().toISOString(), deleted_by: staff.userId })
+        .eq("id", idA);
+      assert(!softDeleteErr, softDeleteErr?.message);
+
+      const { data: hiddenCheck } = await staff.client.from("documents").select("id").eq("id", idA).maybeSingle();
+      assert(!hiddenCheck, "soft-deleted row is still visible through the filtered documents view");
+
+      const { data: stillThere } = await admin.client.from("documents_all").select("id, deleted_at").eq("id", idA).single();
+      assert(stillThere?.deleted_at, "row should still physically exist in documents_all with deleted_at set");
+
+      // Restore goes through documents_all, not the filtered view -- the
+      // view's own where-clause can no longer see a row once it's
+      // soft-deleted, so it can't be the target of the un-delete (this
+      // matches RestoreButton.tsx's real write path).
+      const { error: restoreErr } = await staff.client
+        .from("documents_all")
+        .update({ deleted_at: null, deleted_by: null })
+        .eq("id", idA);
+      assert(!restoreErr, restoreErr?.message);
+
+      const { data: restoredCheck } = await staff.client.from("documents").select("id").eq("id", idA).maybeSingle();
+      assert(restoredCheck?.id === idA, "restored row did not reappear in the documents view");
+    });
+
     await reporter.check("staff can delete a document it didn't create (parity with admin)", async () => {
       const { data, error } = await staff.client.from("documents").delete().eq("id", idB).select("id");
       assert(!error, error?.message);

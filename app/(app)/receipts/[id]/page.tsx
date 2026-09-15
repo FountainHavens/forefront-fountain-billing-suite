@@ -77,7 +77,6 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
             )}
             <DeleteDocumentButton
               documentId={doc.id}
-              pdfPath={doc.pdf_path}
               number={doc.number}
               redirectTo="/receipts"
               table={isMayvees ? "mayvees_documents" : "documents"}

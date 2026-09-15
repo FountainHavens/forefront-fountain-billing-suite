@@ -83,18 +83,22 @@ export default function CustomerEditClient({
   }
 
   async function handleDelete() {
-    if (!confirm(`Delete ${customer.name}? This can't be undone.`)) return;
+    if (!confirm(`Move ${customer.name} to Trash? An admin can restore them from Admin → Trash.`)) return;
     setDeleting(true);
     setDeleteError(null);
     const supabase = createClient();
-    const { error: deleteErr } = await supabase.from(table).delete().eq("id", customer.id);
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    // Soft delete -- moves to Trash instead of being destroyed, so a
+    // mistaken click is recoverable.
+    const { error: deleteErr } = await supabase
+      .from(table)
+      .update({ deleted_at: new Date().toISOString(), deleted_by: user?.id ?? null })
+      .eq("id", customer.id);
     setDeleting(false);
     if (deleteErr) {
-      if (deleteErr.code === "23503") {
-        setDeleteError("Can't delete -- this customer still has units on file. Remove those first.");
-      } else {
-        setDeleteError(deleteErr.message);
-      }
+      setDeleteError(deleteErr.message);
       return;
     }
     router.push("/customers");
