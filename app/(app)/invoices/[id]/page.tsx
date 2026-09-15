@@ -13,6 +13,12 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
   const { id } = await params;
   const supabase = await createClient();
 
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const { data: viewerProfile } = await supabase.from("profiles").select("role").eq("id", user!.id).single();
+  const isAdmin = viewerProfile?.role === "admin";
+
   const { data: developerDoc } = await supabase
     .from("documents")
     .select(
@@ -97,6 +103,11 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
             {balance > 0 && (
               <Link href={`/generate?receiptFor=${doc.id}`} className="btn-primary" style={{ width: "auto" }}>
                 Create Receipt
+              </Link>
+            )}
+            {isAdmin && (
+              <Link href={`/generate?edit=${doc.id}`} className="btn-secondary">
+                Edit
               </Link>
             )}
             <DeleteDocumentButton

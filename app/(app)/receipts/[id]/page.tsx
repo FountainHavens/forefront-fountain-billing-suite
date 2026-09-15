@@ -12,6 +12,12 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
   const { id } = await params;
   const supabase = await createClient();
 
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const { data: viewerProfile } = await supabase.from("profiles").select("role").eq("id", user!.id).single();
+  const isAdmin = viewerProfile?.role === "admin";
+
   const { data: developerDoc } = await supabase
     .from("documents")
     .select(
@@ -74,6 +80,11 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
               </a>
             ) : (
               reconstructed && <RegeneratePdfButton data={reconstructed} />
+            )}
+            {isAdmin && (
+              <Link href={`/generate?edit=${doc.id}`} className="btn-secondary">
+                Edit
+              </Link>
             )}
             <DeleteDocumentButton
               documentId={doc.id}

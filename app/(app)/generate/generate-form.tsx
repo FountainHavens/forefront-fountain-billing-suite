@@ -87,6 +87,14 @@ export default function GenerateForm({
 }) {
   const searchParams = useSearchParams();
   const receiptForId = searchParams.get("receiptFor");
+  const editId = role === "admin" ? searchParams.get("edit") : null;
+  const [editTarget, setEditTarget] = useState<{
+    id: string;
+    table: "documents" | "mayvees_documents";
+    pdfPath: string | null;
+  } | null>(null);
+  const isEditMode = Boolean(editTarget);
+  const [placeholderItemNotice, setPlaceholderItemNotice] = useState(false);
   const [company, setCompany] = useState<Company>(initialCompany);
   const [docType, setDocType] = useState<DocType>("invoice");
   // Starts empty -- the real number is only assigned atomically at submit
@@ -409,6 +417,162 @@ export default function GenerateForm({
     })();
   }, [receiptForId]);
 
+  // Admin editing an already-generated invoice/receipt in place -- loads
+  // everything the same "documents-then-mayvees_documents" fallback the
+  // receiptFor flow above already uses, then pre-fills every existing
+  // piece of form state. Two real data gaps, disclosed in the UI rather
+  // than silently guessed: Forefront/Fountain never persisted real line
+  // items (only Mayvees did, in mayvees_document_items), and no company
+  // ever persisted the signature name/image -- both only ever lived
+  // inside the previously-generated PDF's bytes.
+  useEffect(() => {
+    if (!editId) return;
+    const supabase = createClient();
+    (async () => {
+      const { data: developerDoc } = await supabase
+        .from("documents")
+        .select(
+          "id, company, doc_type, number, customer, customer_ref_id, unit_id, currency, amount_minor, invoice_ref, invoice_id, payment_method, relationship_manager_id, pdf_path, created_at"
+        )
+        .eq("id", editId)
+        .maybeSingle();
+      const isMayveesDoc = !developerDoc;
+      const doc = developerDoc
+        ? developerDoc
+        : await supabase
+            .from("mayvees_documents")
+            .select(
+              "id, doc_type, number, customer, customer_ref_id, unit_id, currency, amount_minor, invoice_id, payment_method, pdf_path, billing_period, due_date, created_at"
+            )
+            .eq("id", editId)
+            .maybeSingle()
+            .then((r) => (r.data ? { ...r.data, company: "mayvees" as const } : null));
+      if (!doc) return;
+
+      setEditTarget({
+        id: doc.id,
+        table: isMayveesDoc ? "mayvees_documents" : "documents",
+        pdfPath: doc.pdf_path,
+      });
+      setCompany(doc.company as Company);
+      setDocType(doc.doc_type as DocType);
+      setNumber(doc.number);
+      setNumberAuto(false);
+      setDate(doc.created_at.slice(0, 10));
+      setCurrency(doc.currency as Currency);
+      setPaymentMethod(doc.payment_method || "Bank Transfer");
+      if (!isMayveesDoc) {
+        setInvoiceRef(developerDoc!.invoice_ref || "");
+        setRelationshipManagerId(developerDoc!.relationship_manager_id || "");
+      }
+      if (isMayveesDoc) {
+        const mv = doc as typeof doc & { billing_period?: string | null; due_date?: string | null };
+        setBillingPeriod(mv.billing_period || "");
+        setDueDate(mv.due_date || "");
+      }
+      if (doc.doc_type === "receipt" && doc.invoice_id) {
+        const { data: inv } = await supabase
+          .from(isMayveesDoc ? "mayvees_documents" : "documents")
+          .select("number")
+          .eq("id", doc.invoice_id)
+          .maybeSingle();
+        if (inv) setInvoiceRef(inv.number);
+      }
+
+      if (doc.customer_ref_id) {
+        const { data: cust } = isMayveesDoc
+          ? await supabase
+              .from("mayvees_customers")
+              .select("id, name, client_id, phone, address")
+              .eq("id", doc.customer_ref_id)
+              .maybeSingle()
+              .then((r) => ({
+                data: r.data
+                  ? { ...r.data, customer_id: r.data.client_id, customer_code: r.data.client_id }
+                  : null,
+              }))
+          : await supabase
+              .from("customers")
+              .select("id, name, customer_id, customer_code, phone")
+              .eq("id", doc.customer_ref_id)
+              .maybeSingle();
+        if (cust) {
+          const picked: SelectedCustomer = {
+            id: cust.id,
+            name: cust.name,
+            customerId: cust.customer_id,
+            customerCode: cust.customer_code,
+            phone: cust.phone,
+            address: isMayveesDoc ? (cust as { address?: string | null }).address : undefined,
+          };
+          setSelectedCustomer(picked);
+          setCustomerName(picked.name);
+          setCustomerId(picked.customerId);
+          setCustomerCode(picked.customerCode);
+        }
+      } else {
+        setCustomerName(doc.customer);
+        setCustomerFallbackName(doc.customer);
+      }
+      setReceiptForUnitId(doc.unit_id || null);
+
+      if (isMayveesDoc) {
+        const { data: existingItems } = await supabase
+          .from("mayvees_document_items")
+          .select("description, quantity, unit_price_minor, line_total_minor")
+          .eq("document_id", doc.id)
+          .order("sort_order", { ascending: true });
+        if (existingItems && existingItems.length > 0) {
+          setItems(
+            resizeItems(
+              existingItems.map((it) => ({
+                description: it.description,
+                rawAmount: fmt(it.line_total_minor / 100),
+                rawQuantity: String(it.quantity),
+                rawUnitPrice: fmt(it.unit_price_minor / 100),
+              })),
+              maxItemsFor(doc.doc_type as DocType, "mayvees")
+            )
+          );
+        }
+      } else {
+        // Forefront/Fountain never persisted real line items -- only the
+        // total ever existed outside the original PDF's bytes. One
+        // placeholder item, same wording lib/reconstruct-document.ts
+        // already uses for the exact same gap, so it reads consistently
+        // wherever it shows up.
+        const docLabel = doc.doc_type === "invoice" ? "Invoice" : "Receipt";
+        setItems(
+          resizeItems(
+            [
+              {
+                description: `${docLabel} #${doc.number} (reconstructed copy -- original line items not stored)`,
+                rawAmount: fmt(doc.amount_minor / 100),
+                rawQuantity: "",
+                rawUnitPrice: "",
+              },
+            ],
+            maxItemsFor(doc.doc_type as DocType, doc.company as Company)
+          )
+        );
+        setPlaceholderItemNotice(true);
+      }
+
+      if (doc.doc_type === "invoice") {
+        const { data: existingInstallments } = await supabase
+          .from(isMayveesDoc ? "mayvees_invoice_installments" : "invoice_installments")
+          .select("amount_minor, due_date")
+          .eq("invoice_id", doc.id)
+          .order("installment_number", { ascending: true });
+        if (existingInstallments && existingInstallments.length > 0) {
+          setInstallmentsEnabled(true);
+          setInstallmentCount(existingInstallments.length);
+          setInstallmentDueDates(existingInstallments.map((i) => i.due_date));
+        }
+      }
+    })();
+  }, [editId]);
+
   // amount-in-words auto-fills from the total until the staff edits it manually
   useEffect(() => {
     if (!wordsTouched) setAmountWords(total ? amountToWords(total, currency) : "");
@@ -447,9 +611,10 @@ export default function GenerateForm({
     try {
       // Real, atomically-assigned sequential number (FH/INV/2026/001) --
       // only consumed here at submit time, never just from viewing the
-      // form, so browsing around never burns a number.
+      // form, so browsing around never burns a number. Editing an existing
+      // document never touches this at all -- its number is fixed.
       let resolvedNumber = number.trim();
-      if (numberAuto) {
+      if (numberAuto && !isEditMode) {
         const supabaseForNumber = createClient();
         const { data: nextNumber, error: numberError } =
           company === "mayvees"
@@ -518,7 +683,12 @@ export default function GenerateForm({
 
       let pdfPath: string | null = null;
       if (user) {
-        const storagePath = `${user.id}/${company}/${docType}/${outName}`;
+        // Editing overwrites the same Storage object the original PDF
+        // lives at, rather than uploading a fresh one under today's
+        // filename -- otherwise the old file would be silently orphaned
+        // (never referenced again, never cleaned up) every time an edit
+        // changed the filename-relevant fields (customer name, number).
+        const storagePath = isEditMode && editTarget!.pdfPath ? editTarget!.pdfPath : `${user.id}/${company}/${docType}/${outName}`;
         const { error: uploadError } = await supabaseForUpload.storage
           .from("documents")
           .upload(storagePath, new Blob([new Uint8Array(bytes)], { type: "application/pdf" }), {
@@ -532,45 +702,71 @@ export default function GenerateForm({
         ? customerInvoices.find((inv) => inv.number === invoiceRef)?.id ?? legacyReceiptInvoice?.id ?? null
         : null;
 
-      const res = await fetch("/api/documents", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          company,
-          doc_type: docType,
-          number: resolvedNumber,
-          customer: customerName.trim(),
-          customer_ref_id: selectedCustomer?.id ?? null,
-          unit_id: selectedUnitId || null,
-          amount: total,
-          amount_minor: Math.round(total * 100),
-          currency,
-          invoice_ref: isReceipt ? invoiceRef.trim() || null : null,
-          invoice_id: resolvedInvoiceId,
-          billing_period: company === "mayvees" && !isReceipt ? billingPeriod.trim() || null : null,
-          due_date: company === "mayvees" && !isReceipt ? dueDate || null : null,
-          payment_method: isReceipt ? paymentMethod : null,
-          relationship_manager_id: isReceipt ? relationshipManagerId || null : null,
-          pdf_path: pdfPath,
-        }),
-      });
+      const res = isEditMode
+        ? await fetch("/api/documents", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              id: editTarget!.id,
+              company,
+              customer: customerName.trim(),
+              customer_ref_id: selectedCustomer?.id ?? null,
+              unit_id: selectedUnitId || null,
+              amount: total,
+              amount_minor: Math.round(total * 100),
+              currency,
+              invoice_ref: isReceipt ? invoiceRef.trim() || null : null,
+              invoice_id: resolvedInvoiceId,
+              billing_period: company === "mayvees" && !isReceipt ? billingPeriod.trim() || null : null,
+              due_date: company === "mayvees" && !isReceipt ? dueDate || null : null,
+              payment_method: isReceipt ? paymentMethod : null,
+              relationship_manager_id: isReceipt ? relationshipManagerId || null : null,
+              pdf_path: pdfPath,
+            }),
+          })
+        : await fetch("/api/documents", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              company,
+              doc_type: docType,
+              number: resolvedNumber,
+              customer: customerName.trim(),
+              customer_ref_id: selectedCustomer?.id ?? null,
+              unit_id: selectedUnitId || null,
+              amount: total,
+              amount_minor: Math.round(total * 100),
+              currency,
+              invoice_ref: isReceipt ? invoiceRef.trim() || null : null,
+              invoice_id: resolvedInvoiceId,
+              billing_period: company === "mayvees" && !isReceipt ? billingPeriod.trim() || null : null,
+              due_date: company === "mayvees" && !isReceipt ? dueDate || null : null,
+              payment_method: isReceipt ? paymentMethod : null,
+              relationship_manager_id: isReceipt ? relationshipManagerId || null : null,
+              pdf_path: pdfPath,
+            }),
+          });
 
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.error || "Document generated, but logging it failed.");
       }
 
-      const { id: newDocumentId } = await res.json();
+      const { id: documentId } = await res.json();
       const supabase = createClient();
 
       if (company === "mayvees") {
         // Real Quantity/Price breakdown, persisted so a later reconstruction
         // (if the original PDF isn't on file) can show the real line items
-        // instead of a single summarizing line.
+        // instead of a single summarizing line. Editing replaces the whole
+        // set rather than diffing -- no per-row ids are tracked in the
+        // form's item state, so delete-then-reinsert is the simplest
+        // correct way to make the stored items match what's on screen.
+        if (isEditMode) await supabase.from("mayvees_document_items").delete().eq("document_id", documentId);
         const itemRows = items
           .filter((it) => it.description.trim() && parseAmount(it.rawAmount) > 0)
           .map((it, i) => ({
-            document_id: newDocumentId,
+            document_id: documentId,
             description: it.description.trim(),
             quantity: parseAmount(it.rawQuantity) || 1,
             unit_price_minor: Math.round((parseAmount(it.rawUnitPrice) || parseAmount(it.rawAmount)) * 100),
@@ -580,11 +776,19 @@ export default function GenerateForm({
         if (itemRows.length > 0) await supabase.from("mayvees_document_items").insert(itemRows);
       }
 
+      if (!isReceipt && isEditMode) {
+        // Same delete-then-reinsert reasoning as the Mayvees items above.
+        await supabase
+          .from(company === "mayvees" ? "mayvees_invoice_installments" : "invoice_installments")
+          .delete()
+          .eq("invoice_id", documentId);
+      }
+
       if (!isReceipt && installmentsEnabled && installmentAmounts.length > 0) {
         if (company === "mayvees") {
           await supabase.from("mayvees_invoice_installments").insert(
             installmentAmounts.map((amt, i) => ({
-              invoice_id: newDocumentId,
+              invoice_id: documentId,
               installment_number: i + 1,
               amount_minor: Math.round(amt * 100),
               due_date: installmentDueDates[i],
@@ -593,7 +797,7 @@ export default function GenerateForm({
         } else {
           await supabase.from("invoice_installments").insert(
             installmentAmounts.map((amt, i) => ({
-              invoice_id: newDocumentId,
+              invoice_id: documentId,
               installment_number: i + 1,
               amount: amt,
               amount_minor: Math.round(amt * 100),
@@ -702,62 +906,75 @@ export default function GenerateForm({
       <main className="wrap">
         <section>
           <form onSubmit={handleSubmit}>
-            <div className="co-row" role="group" aria-label="Company">
-              <button
-                type="button"
-                className="co"
-                aria-pressed={company === "forefront"}
-                onClick={() => handleCompanyChange("forefront")}
-              >
-                <span className="plate plate-ff">
-                  <span className="pw">FOREFRONT</span>
+            {isEditMode ? (
+              <div className="panel" style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <span style={{ fontWeight: 700, color: "var(--deep)" }}>
+                  Editing {number} for {BRANDS[company].account}
                 </span>
-                <span className="co-foot">
-                  <span className="co-name">Forefront Development</span>
-                  <span className="co-tick" />
+                <span className="hint" style={{ marginTop: 0 }}>
+                  Company, document type, and the number can&apos;t be changed here.
                 </span>
-              </button>
-              <button
-                type="button"
-                className="co"
-                aria-pressed={company === "fountain"}
-                onClick={() => handleCompanyChange("fountain")}
-              >
-                <span className="plate plate-fh">
-                  <span className="pw">FOUNTAIN HAVENS</span>
-                  <span className="pr" />
-                </span>
-                <span className="co-foot">
-                  <span className="co-name">Fountain Havens</span>
-                  <span className="co-tick" />
-                </span>
-              </button>
-              <button
-                type="button"
-                className="co"
-                aria-pressed={company === "mayvees"}
-                onClick={() => handleCompanyChange("mayvees")}
-              >
-                <span className="plate plate-mv">
-                  <span className="pw">MAYVEES</span>
-                </span>
-                <span className="co-foot">
-                  <span className="co-name">Mayvees</span>
-                  <span className="co-tick" />
-                </span>
-              </button>
-            </div>
+              </div>
+            ) : (
+              <>
+                <div className="co-row" role="group" aria-label="Company">
+                  <button
+                    type="button"
+                    className="co"
+                    aria-pressed={company === "forefront"}
+                    onClick={() => handleCompanyChange("forefront")}
+                  >
+                    <span className="plate plate-ff">
+                      <span className="pw">FOREFRONT</span>
+                    </span>
+                    <span className="co-foot">
+                      <span className="co-name">Forefront Development</span>
+                      <span className="co-tick" />
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="co"
+                    aria-pressed={company === "fountain"}
+                    onClick={() => handleCompanyChange("fountain")}
+                  >
+                    <span className="plate plate-fh">
+                      <span className="pw">FOUNTAIN HAVENS</span>
+                      <span className="pr" />
+                    </span>
+                    <span className="co-foot">
+                      <span className="co-name">Fountain Havens</span>
+                      <span className="co-tick" />
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    className="co"
+                    aria-pressed={company === "mayvees"}
+                    onClick={() => handleCompanyChange("mayvees")}
+                  >
+                    <span className="plate plate-mv">
+                      <span className="pw">MAYVEES</span>
+                    </span>
+                    <span className="co-foot">
+                      <span className="co-name">Mayvees</span>
+                      <span className="co-tick" />
+                    </span>
+                  </button>
+                </div>
 
-            <div className="seg" role="group" aria-label="Document type">
-              <button type="button" aria-pressed={!isReceipt} onClick={() => setDocType("invoice")}>
-                Invoice
-                <span className="seg-sub">Request payment</span>
-              </button>
-              <button type="button" aria-pressed={isReceipt} onClick={() => setDocType("receipt")}>
-                Receipt
-                <span className="seg-sub">Confirm payment</span>
-              </button>
-            </div>
+                <div className="seg" role="group" aria-label="Document type">
+                  <button type="button" aria-pressed={!isReceipt} onClick={() => setDocType("invoice")}>
+                    Invoice
+                    <span className="seg-sub">Request payment</span>
+                  </button>
+                  <button type="button" aria-pressed={isReceipt} onClick={() => setDocType("receipt")}>
+                    Receipt
+                    <span className="seg-sub">Confirm payment</span>
+                  </button>
+                </div>
+              </>
+            )}
 
             <div className="panel">
               <div className="panel-h">
@@ -769,6 +986,7 @@ export default function GenerateForm({
                   <label htmlFor="number">{numberLabel}</label>
                   <input
                     id="number"
+                    disabled={isEditMode}
                     placeholder={numberAuto ? "Auto-assigned when generated" : ""}
                     value={number}
                     onChange={(e) => {
@@ -942,6 +1160,12 @@ export default function GenerateForm({
                 <span className="n">03</span>
                 <h2>Line items</h2>
               </div>
+              {placeholderItemNotice && (
+                <p className="hint" style={{ display: "block", marginBottom: 10 }}>
+                  The original line item description wasn&apos;t stored for this company -- only the total was.
+                  This is a placeholder standing in for it; edit it to describe what&apos;s actually being billed.
+                </p>
+              )}
               <div className="grid2" style={{ marginBottom: 12 }}>
                 <div className="field">
                   <label htmlFor="currency">Currency</label>
@@ -1190,6 +1414,12 @@ export default function GenerateForm({
                 <span className="n">05</span>
                 <h2>Authorized signature</h2>
               </div>
+              {isEditMode && (
+                <p className="hint" style={{ display: "block", marginBottom: 10 }}>
+                  The original signature was never stored (only baked into the PDF) -- it starts blank here.
+                  Re-type the name or re-upload the image if the re-generated PDF should show one.
+                </p>
+              )}
               <div className="grid2">
                 <div className="field">
                   <label htmlFor="signatureName">Typed name</label>
@@ -1219,7 +1449,7 @@ export default function GenerateForm({
               ) : (
                 <>
                   <DownloadIcon />
-                  {isReceipt ? "Download receipt PDF" : "Download invoice PDF"}
+                  {isEditMode ? "Save changes" : isReceipt ? "Download receipt PDF" : "Download invoice PDF"}
                 </>
               )}
             </button>
