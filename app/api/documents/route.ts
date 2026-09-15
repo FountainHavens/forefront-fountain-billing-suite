@@ -73,10 +73,6 @@ export async function POST(request: Request) {
     !isOptionalString(relationship_manager_id) ||
     !isOptionalString(pdf_path) ||
     !isOptionalString(billing_period) ||
-    // A receipt must link to a real invoice -- enforced here at the app
-    // layer already; the DB-level NOT NULL check lands once every write
-    // path (this being the last one) is confirmed to always send it.
-    (doc_type === "receipt" && !invoice_id) ||
     // Mayvees lives in its own table -- customer_ref_id is required there
     // (not optional/legacy the way the shared documents table allows).
     (company === "mayvees" && !customer_ref_id)

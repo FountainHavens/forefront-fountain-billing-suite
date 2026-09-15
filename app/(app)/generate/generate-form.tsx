@@ -434,14 +434,6 @@ export default function GenerateForm({
       );
       return;
     }
-    if (isReceipt && !invoiceRef.trim()) {
-      setError(
-        customerInvoices.length === 0
-          ? "This customer has no invoices to record a payment against yet."
-          : "Select which invoice this receipt is for."
-      );
-      return;
-    }
     if (!numberAuto && !number.trim()) {
       setError("Enter a document number, or clear the field to auto-assign one.");
       return;
@@ -882,18 +874,18 @@ export default function GenerateForm({
                 </div>
                 <div className="grid2">
                   <div className="field">
-                    <label htmlFor="invoiceRef">Invoice</label>
+                    <label htmlFor="invoiceRef">Invoice (optional)</label>
                     {customerInvoices.length === 0 ? (
                       <select id="invoiceRef" value="" disabled>
                         <option value="">
                           {selectedCustomer || legacyReceiptInvoice
-                            ? "This customer has no invoices yet"
+                            ? "This customer has no invoices on file"
                             : "Select a customer first"}
                         </option>
                       </select>
                     ) : (
                       <select id="invoiceRef" value={invoiceRef} onChange={(e) => setInvoiceRef(e.target.value)}>
-                        {customerInvoices.length > 1 && <option value="">— Select invoice —</option>}
+                        <option value="">— No invoice —</option>
                         {customerInvoices.map((inv) => (
                           <option key={inv.number} value={inv.number}>
                             {inv.number} — {CURRENCY_SYMBOLS[inv.currency as Currency] || inv.currency}{" "}
@@ -902,7 +894,11 @@ export default function GenerateForm({
                         ))}
                       </select>
                     )}
-                    <p className="hint">A receipt can only be recorded against an invoice already raised for this customer.</p>
+                    <p className="hint">
+                      {customerInvoices.length === 0
+                        ? "This customer has no invoices on file -- the receipt will be recorded without one."
+                        : "Link the invoice this payment settles, or leave it unlinked if there isn't one on file."}
+                    </p>
                   </div>
                   {company !== "mayvees" && (
                     <div className="field">
