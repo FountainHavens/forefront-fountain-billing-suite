@@ -136,12 +136,22 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
             <tbody>
               {rows.map((inv) => {
                 const symbol = CURRENCY_SYMBOLS[inv.currency as Currency] || inv.currency;
+                // Mayvees bills a service period ("01 Sep - 30 Sep 2026");
+                // the two sales companies bill a specific unit -- never
+                // both, so one caption line covers either language.
+                const caption =
+                  inv.company === "mayvees"
+                    ? inv.billingPeriod || (inv.unitCode ? `Unit ${inv.unitCode}` : null)
+                    : inv.unitCode
+                      ? `Unit ${inv.unitCode}`
+                      : null;
                 return (
                   <tr key={inv.id}>
                     <td>
                       <Link href={`/invoices/${inv.id}`} className="section-link">
                         {inv.number}
                       </Link>
+                      {caption && <div className="row-caption">{caption}</div>}
                     </td>
                     <td>{inv.customer}</td>
                     <td>{BRANDS[inv.company as Company].account}</td>
@@ -156,7 +166,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
                       {symbol} {fmt(inv.balance)}
                     </td>
                     <td>
-                      <StatusPill status={inv.status as DocumentStatus} />
+                      <StatusPill status={inv.status as DocumentStatus} paid={inv.paid} total={inv.amount} />
                     </td>
                     <td>
                       {inv.balance > 0 && (

@@ -244,7 +244,7 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
                       {CURRENCY_SYMBOLS[inv.currency as Currency] || inv.currency} {fmt(inv.balance)}
                     </td>
                     <td>
-                      <StatusPill status={inv.status} />
+                      <StatusPill status={inv.status} paid={inv.paid} total={inv.amount} />
                     </td>
                   </tr>
                 ))}

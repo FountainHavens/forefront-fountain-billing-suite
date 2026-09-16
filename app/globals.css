@@ -1010,6 +1010,36 @@ table.data tbody tr:hover td:first-child {
   background: #fdf3e0;
   color: #a3690a;
 }
+/* Secondary caption line under a record's primary identifier in a data
+   table -- the unit a developer-company invoice is for, or the service
+   period a Mayvees invoice covers. */
+.row-caption {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 3px;
+  font-weight: 500;
+}
+.pill-stack {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+.pill-progress {
+  display: block;
+  width: 100%;
+  min-width: 52px;
+  height: 4px;
+  border-radius: 999px;
+  background: #f1e4c9;
+  overflow: hidden;
+}
+.pill-progress-fill {
+  display: block;
+  height: 100%;
+  background: #a3690a;
+  border-radius: 999px;
+}
 .section-link {
   font-size: 12.5px;
   font-weight: 600;

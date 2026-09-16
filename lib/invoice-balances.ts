@@ -24,6 +24,10 @@ export interface InvoiceRow {
   onTrack: boolean;
   /** > 0 only when !onTrack -- how much behind, in the invoice's own currency's major units. */
   shortBy: number;
+  /** The unit this invoice is for, e.g. "TRT-016" -- null for legacy rows with no linked unit. */
+  unitCode: string | null;
+  /** Mayvees only (e.g. "01 Sep - 30 Sep 2026") -- the service period this invoice covers; null for a developer sale. */
+  billingPeriod: string | null;
 }
 
 /** @deprecated kept as an alias -- outstanding rows never have status "paid" */
@@ -38,6 +42,10 @@ interface RawInvoice {
   amount_minor: number;
   currency: string;
   created_at: string;
+  unit_code?: string | null;
+  billing_period?: string | null;
+  /** Only present on developer-company rows, which share one table across two companies. */
+  company?: string;
 }
 
 interface RawStatus {
@@ -111,6 +119,8 @@ function buildInvoiceRows(
       planMatchesTotal: s?.plan_matches_total ?? true,
       onTrack: s?.on_track ?? true,
       shortBy: (s?.short_by_minor ?? 0) / 100,
+      unitCode: inv.unit_code ?? null,
+      billingPeriod: inv.billing_period ?? null,
     };
   });
 }
@@ -123,14 +133,25 @@ function buildInvoiceRows(
 async function getDeveloperInvoicesList(supabase: SupabaseClient, company?: string): Promise<InvoiceRow[]> {
   let invoicesQuery = supabase
     .from("documents")
-    .select("id, staff_id, company, number, customer, customer_ref_id, amount_minor, currency, created_at")
+    .select("id, staff_id, company, number, customer, customer_ref_id, unit_id, amount_minor, currency, created_at")
     .eq("doc_type", "invoice")
     .order("created_at", { ascending: false });
 
   if (company) invoicesQuery = invoicesQuery.eq("company", company);
 
-  const { data: invoices } = await invoicesQuery;
-  if (!invoices || invoices.length === 0) return [];
+  const { data: rawInvoices } = await invoicesQuery;
+  if (!rawInvoices || rawInvoices.length === 0) return [];
+
+  const unitIds = Array.from(new Set(rawInvoices.map((inv) => inv.unit_id).filter((v): v is string => !!v)));
+  const { data: units } = unitIds.length
+    ? await supabase.from("units").select("id, unit_code").in("id", unitIds)
+    : { data: [] as { id: string; unit_code: string }[] };
+  const unitCodeById = new Map((units ?? []).map((u) => [u.id, u.unit_code]));
+
+  const invoices: RawInvoice[] = rawInvoices.map((inv) => ({
+    ...inv,
+    unit_code: inv.unit_id ? unitCodeById.get(inv.unit_id) ?? null : null,
+  }));
 
   const ids = invoices.map((inv) => inv.id);
 
@@ -149,9 +170,9 @@ async function getDeveloperInvoicesList(supabase: SupabaseClient, company?: stri
   // own `company` rather than assuming the caller's filter.
   const byCompany = new Map<string, RawInvoice[]>();
   for (const inv of invoices) {
-    const list = byCompany.get(inv.company) || [];
+    const list = byCompany.get(inv.company!) || [];
     list.push(inv);
-    byCompany.set(inv.company, list);
+    byCompany.set(inv.company!, list);
   }
   const rows: InvoiceRow[] = [];
   for (const [co, list] of byCompany) {
@@ -162,13 +183,24 @@ async function getDeveloperInvoicesList(supabase: SupabaseClient, company?: stri
 
 /** Mayvees lives in its own tables entirely -- separate from the developers'. */
 async function getMayveesInvoicesList(supabase: SupabaseClient): Promise<InvoiceRow[]> {
-  const { data: invoices } = await supabase
+  const { data: rawInvoices } = await supabase
     .from("mayvees_documents")
-    .select("id, staff_id, number, customer, customer_ref_id, amount_minor, currency, created_at")
+    .select("id, staff_id, number, customer, customer_ref_id, unit_id, billing_period, amount_minor, currency, created_at")
     .eq("doc_type", "invoice")
     .order("created_at", { ascending: false });
 
-  if (!invoices || invoices.length === 0) return [];
+  if (!rawInvoices || rawInvoices.length === 0) return [];
+
+  const unitIds = Array.from(new Set(rawInvoices.map((inv) => inv.unit_id).filter((v): v is string => !!v)));
+  const { data: units } = unitIds.length
+    ? await supabase.from("mayvees_units").select("id, unit_code").in("id", unitIds)
+    : { data: [] as { id: string; unit_code: string }[] };
+  const unitCodeById = new Map((units ?? []).map((u) => [u.id, u.unit_code]));
+
+  const invoices: RawInvoice[] = rawInvoices.map((inv) => ({
+    ...inv,
+    unit_code: inv.unit_id ? unitCodeById.get(inv.unit_id) ?? null : null,
+  }));
 
   const ids = invoices.map((inv) => inv.id);
 

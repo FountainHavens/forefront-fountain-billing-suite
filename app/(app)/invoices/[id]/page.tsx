@@ -121,7 +121,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
       />
 
       <div className="panel" style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
-        <StatusPill status={status} />
+        <StatusPill status={status} paid={paidTotal} total={doc.amount_minor / 100} />
         <span className="hint" style={{ marginTop: 0 }}>
           Raised {new Date(doc.created_at).toLocaleDateString()} by {staffProfile?.full_name || "—"}
           {unit && ` · ${isMayvees ? "Unit Number" : "Project Code"} ${unit.unit_code}${unit.unit_type ? ` (${unit.unit_type})` : ""}`}

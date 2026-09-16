@@ -206,31 +206,42 @@ export default async function Dashboard({
                   </tr>
                 </thead>
                 <tbody>
-                  {outstandingPageRows.map((inv) => (
-                    <tr key={inv.id}>
-                      <td>{BRANDS[inv.company].account}</td>
-                      <td>{inv.number}</td>
-                      <td>{inv.customer}</td>
-                      <td>
-                        {CURRENCY_SYMBOLS[inv.currency as Currency] || inv.currency} {fmt(inv.balance)}
-                      </td>
-                      <td>{inv.ageDays}d</td>
-                      <td>
-                        <StatusPill status={inv.status} />
-                      </td>
-                      <td style={{ fontSize: 11.5, color: "var(--muted)" }}>
-                        {inv.nextInstallment
-                          ? `#${inv.nextInstallment.number}/${inv.installmentTotal} due ${inv.nextInstallment.dueDate}`
-                          : "—"}
-                      </td>
-                      <td>{nameById.get(inv.staffId) || inv.staffId}</td>
-                      <td>
-                        <a href={`/generate?receiptFor=${inv.id}`} className="section-link">
-                          Generate receipt
-                        </a>
-                      </td>
-                    </tr>
-                  ))}
+                  {outstandingPageRows.map((inv) => {
+                    const caption =
+                      inv.company === "mayvees"
+                        ? inv.billingPeriod || (inv.unitCode ? `Unit ${inv.unitCode}` : null)
+                        : inv.unitCode
+                          ? `Unit ${inv.unitCode}`
+                          : null;
+                    return (
+                      <tr key={inv.id}>
+                        <td>{BRANDS[inv.company].account}</td>
+                        <td>
+                          {inv.number}
+                          {caption && <div className="row-caption">{caption}</div>}
+                        </td>
+                        <td>{inv.customer}</td>
+                        <td>
+                          {CURRENCY_SYMBOLS[inv.currency as Currency] || inv.currency} {fmt(inv.balance)}
+                        </td>
+                        <td>{inv.ageDays}d</td>
+                        <td>
+                          <StatusPill status={inv.status} paid={inv.paid} total={inv.amount} />
+                        </td>
+                        <td style={{ fontSize: 11.5, color: "var(--muted)" }}>
+                          {inv.nextInstallment
+                            ? `#${inv.nextInstallment.number}/${inv.installmentTotal} due ${inv.nextInstallment.dueDate}`
+                            : "—"}
+                        </td>
+                        <td>{nameById.get(inv.staffId) || inv.staffId}</td>
+                        <td>
+                          <a href={`/generate?receiptFor=${inv.id}`} className="section-link">
+                            Generate receipt
+                          </a>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
