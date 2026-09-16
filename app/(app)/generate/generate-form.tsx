@@ -383,7 +383,7 @@ export default function GenerateForm({
         const { data: cust } = isMayveesDoc
           ? await supabase
               .from("mayvees_customers")
-              .select("id, name, client_id, phone")
+              .select("id, name, client_id, phone, address")
               .eq("id", doc.customer_ref_id)
               .single()
               .then((r) => ({ data: r.data ? { ...r.data, customer_id: r.data.client_id, customer_code: r.data.client_id } : null }))
@@ -399,6 +399,7 @@ export default function GenerateForm({
             customerId: cust.customer_id,
             customerCode: cust.customer_code,
             phone: cust.phone,
+            address: isMayveesDoc ? (cust as { address?: string | null }).address : undefined,
           };
           setSelectedCustomer(picked);
           setCustomerName(picked.name);
