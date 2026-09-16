@@ -33,11 +33,7 @@ export default function LoginForm() {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="panel">
-      <div className="panel-h">
-        <h2>Staff sign in</h2>
-      </div>
-
+    <form onSubmit={handleSubmit} className="login-form">
       <div className="field" style={{ marginBottom: 15 }}>
         <label htmlFor="email">Email</label>
         <input
@@ -47,6 +43,7 @@ export default function LoginForm() {
           autoComplete="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
+          className={error ? "has-error" : ""}
         />
       </div>
 
@@ -59,14 +56,14 @@ export default function LoginForm() {
           autoComplete="current-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
+          className={error ? "has-error" : ""}
         />
+        {error && (
+          <p className="field-error" role="alert">
+            {error}
+          </p>
+        )}
       </div>
-
-      {error && (
-        <p className="err" role="alert" style={{ display: "block" }}>
-          {error}
-        </p>
-      )}
 
       <button type="submit" disabled={loading} className="btn-primary" style={{ marginTop: 6 }}>
         {loading ? "Signing in…" : "Sign in"}

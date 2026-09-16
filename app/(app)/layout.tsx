@@ -40,6 +40,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="shell" style={shellThemeVars}>
+      <div className="company-safeguard-bar" />
       <Sidebar
         role={role}
         fullName={profile?.full_name || ""}

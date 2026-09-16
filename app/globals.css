@@ -33,7 +33,7 @@
   --pill-paid-soft: #e5f4ea;
   --pill-overdue: #a3350f;
   --pill-overdue-soft: #fbeee7;
-  --sidebar-w: 232px;
+  --sidebar-w: 280px;
 }
 
 * {
@@ -186,6 +186,133 @@ button:focus-visible {
   max-width: 520px;
   margin: 26px auto 70px;
   padding: 0 28px;
+}
+
+/* ---- login: institutional split screen ----
+   Uses the same --deep/--accent :root defaults every themed page falls
+   back to when no company is selected -- login happens before any
+   company context exists, so it stays neutral rather than picking one
+   brand's colors over the other two. */
+.login-shell {
+  display: flex;
+  min-height: 100vh;
+}
+.login-visual {
+  flex: 1 1 50%;
+  min-width: 0;
+  background: linear-gradient(155deg, var(--deep) 0%, var(--deep) 60%, color-mix(in srgb, var(--deep) 80%, #000) 100%);
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 48px 56px;
+}
+.login-wordmark {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 17px;
+  letter-spacing: 0.1px;
+}
+.login-visual-mid h1 {
+  font-family: var(--font-heading);
+  font-weight: 700;
+  font-size: 28px;
+  line-height: 1.35;
+  max-width: 480px;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.12);
+}
+.login-company-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  margin-top: 22px;
+}
+.login-company-row span {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.68);
+  padding-left: 14px;
+  position: relative;
+}
+.login-company-row span::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  transform: translateY(-50%);
+}
+.login-visual-bottom p {
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.5);
+}
+.login-form-side {
+  flex: 1 1 50%;
+  min-width: 0;
+  background: var(--card);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 28px;
+}
+.login-form-inner {
+  width: 100%;
+  max-width: 360px;
+}
+.login-form-inner h2 {
+  font-family: var(--font-heading);
+  font-size: 22px;
+  color: var(--deep);
+}
+.login-form .field input.has-error {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+.login-form .field input:focus {
+  border-color: var(--deep);
+  background: #fff;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--deep) 12%, transparent);
+}
+.login-form .field input.has-error:focus {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--danger) 12%, transparent);
+}
+.field-error {
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 600;
+  margin-top: 7px;
+}
+.login-security-note {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  margin-top: 26px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line-2);
+}
+@media (max-width: 900px) {
+  .login-shell {
+    flex-direction: column;
+  }
+  .login-visual {
+    flex: 0 0 auto;
+    padding: 32px 24px;
+  }
+  .login-visual-mid h1 {
+    font-size: 22px;
+  }
+  .login-visual-bottom {
+    display: none;
+  }
+  .login-form-side {
+    flex: 1 1 auto;
+    padding: 36px 24px 48px;
+  }
 }
 
 /* ---- company cards: miniature letterheads ---- */
@@ -1086,6 +1213,22 @@ table.data tbody tr:hover td:first-child {
   display: flex;
   min-height: 100%;
   align-items: stretch;
+}
+
+/* Fixed strip in the active company's accent color, always visible
+   regardless of scroll -- a structural fail-safe so it's never ambiguous
+   which company's records you're looking at, even mid-scroll on a long
+   table. Nested inside .shell so it inherits the --accent override
+   app/(app)/layout.tsx sets there per company; "All companies" keeps the
+   neutral :root default. */
+.company-safeguard-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: var(--accent);
+  z-index: 50;
 }
 
 .mobile-topbar {
