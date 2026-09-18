@@ -5,12 +5,17 @@ import PageHeader from "@/components/PageHeader";
 import EmptyState from "@/components/EmptyState";
 import { FilterIcon } from "@/components/icons";
 import { BRANDS, COMPANY_LIST, CURRENCY_SYMBOLS, fmt, type Company, type Currency } from "@/lib/billing-format";
+import { buildQuery } from "@/lib/query-string";
+import Pagination from "@/components/Pagination";
+
+const PAGE_SIZE = 10;
 
 interface SearchParams {
   q?: string;
   company?: string;
   from?: string;
   to?: string;
+  page?: string;
 }
 
 export default async function ReceiptsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -99,6 +104,12 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
     })),
   ].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
+  const totalPages = Math.max(1, Math.ceil(receipts.length / PAGE_SIZE));
+  const page = Math.min(Math.max(1, Number(params.page) || 1), totalPages);
+  const pageRows = receipts.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const buildPageHref = (p: number) =>
+    `/receipts${buildQuery({ q: params.q, company: params.company, from: params.from, to: params.to, page: String(p) })}`;
+
   const hasFilters = Boolean(params.q || params.company || params.from || params.to);
 
   return (
@@ -158,6 +169,7 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
           description="Receipts will appear here once a payment is recorded against an invoice."
         />
       ) : (
+        <>
         <div className="table-wrap">
           <table className="data">
             <thead>
@@ -173,7 +185,7 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
               </tr>
             </thead>
             <tbody>
-              {receipts.map((r) => {
+              {pageRows.map((r) => {
                 const invoiceId = r.isMayvees
                   ? r.invoice_id
                   : r.invoice_ref
@@ -213,6 +225,8 @@ export default async function ReceiptsPage({ searchParams }: { searchParams: Pro
             </tbody>
           </table>
         </div>
+        <Pagination page={page} totalPages={totalPages} buildHref={buildPageHref} />
+        </>
       )}
     </>
   );

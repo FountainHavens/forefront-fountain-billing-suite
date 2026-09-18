@@ -7,6 +7,10 @@ import StatusPill, { type DocumentStatus } from "@/components/StatusPill";
 import { FilterIcon } from "@/components/icons";
 import { BRANDS, COMPANY_LIST, CURRENCY_SYMBOLS, fmt, type Company, type Currency } from "@/lib/billing-format";
 import { getInvoicesList } from "@/lib/invoice-balances";
+import { buildQuery } from "@/lib/query-string";
+import Pagination from "@/components/Pagination";
+
+const PAGE_SIZE = 10;
 
 interface SearchParams {
   q?: string;
@@ -14,6 +18,7 @@ interface SearchParams {
   status?: string;
   from?: string;
   to?: string;
+  page?: string;
 }
 
 export default async function InvoicesPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -38,7 +43,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
   const fromTime = params.from ? new Date(params.from).getTime() : null;
   const toTime = params.to ? new Date(`${params.to}T23:59:59`).getTime() : null;
 
-  const rows = allInvoices.filter((inv) => {
+  const filteredRows = allInvoices.filter((inv) => {
     if (q && !inv.customer.toLowerCase().includes(q) && !inv.number.toLowerCase().includes(q)) return false;
     if (params.status && inv.status !== params.status) return false;
     const t = new Date(inv.createdAt).getTime();
@@ -46,6 +51,12 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
     if (toTime !== null && t > toTime) return false;
     return true;
   });
+
+  const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
+  const page = Math.min(Math.max(1, Number(params.page) || 1), totalPages);
+  const rows = filteredRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const buildPageHref = (p: number) =>
+    `/invoices${buildQuery({ q: params.q, company: params.company, status: params.status, from: params.from, to: params.to, page: String(p) })}`;
 
   const hasFilters = Boolean(params.q || params.company || params.status || params.from || params.to);
 
@@ -107,7 +118,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
         </form>
       </div>
 
-      {rows.length === 0 ? (
+      {filteredRows.length === 0 ? (
         <EmptyState
           title="No invoices yet"
           description="Your invoices will appear here once you create your first one."
@@ -118,6 +129,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
           }
         />
       ) : (
+        <>
         <div className="table-wrap">
           <table className="data">
             <thead>
@@ -181,6 +193,8 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
             </tbody>
           </table>
         </div>
+        <Pagination page={page} totalPages={totalPages} buildHref={buildPageHref} />
+        </>
       )}
     </>
   );
