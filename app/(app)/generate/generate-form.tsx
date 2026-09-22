@@ -607,6 +607,10 @@ export default function GenerateForm({
       setError("Add at least one line item with an amount.");
       return;
     }
+    if (company === "mayvees" && !isReceipt && !dueDate) {
+      setError("Enter a due date before generating this invoice.");
+      return;
+    }
 
     setStatus("generating");
     try {
