@@ -113,6 +113,7 @@ export default function GenerateForm({
   const [newProjectCodeInput, setNewProjectCodeInput] = useState("");
   const [addingUnit, setAddingUnit] = useState(false);
   const [addUnitError, setAddUnitError] = useState<string | null>(null);
+  const [showAddUnit, setShowAddUnit] = useState(false);
   const [invoiceRef, setInvoiceRef] = useState("");
   const [billingPeriod, setBillingPeriod] = useState("");
   const [dueDate, setDueDate] = useState("");
@@ -838,6 +839,7 @@ export default function GenerateForm({
     setCustomerName(customer?.name ?? "");
     setNewProjectCodeInput("");
     setAddUnitError(null);
+    setShowAddUnit(false);
     setLegacyReceiptInvoice(null);
   }
 
@@ -900,6 +902,7 @@ export default function GenerateForm({
     setCustomerUnits((prev) => [...prev, unit]);
     setSelectedUnitId(unit.id);
     setNewProjectCodeInput("");
+    setShowAddUnit(false);
   }
 
   return (
@@ -1037,6 +1040,39 @@ export default function GenerateForm({
                       ? "This customer owns multiple units — pick which one this document is for."
                       : "The customer code printed on the document comes from this unit."}
                   </p>
+                  {!showAddUnit ? (
+                    <button
+                      type="button"
+                      className="section-link"
+                      style={{ marginTop: 8 }}
+                      onClick={() => setShowAddUnit(true)}
+                    >
+                      + Add another {company === "mayvees" ? "unit" : "project"}
+                    </button>
+                  ) : (
+                    <div style={{ marginTop: 8 }}>
+                      <input
+                        id="newProjectCode"
+                        placeholder={company === "mayvees" ? "e.g. JVS-009" : "e.g. TRT-006"}
+                        value={newProjectCodeInput}
+                        onChange={(e) => setNewProjectCodeInput(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        style={{ marginTop: 8 }}
+                        disabled={addingUnit || !newProjectCodeInput.trim()}
+                        onClick={handleAddProjectCode}
+                      >
+                        {addingUnit ? "Adding…" : company === "mayvees" ? "Add unit number" : "Add project code"}
+                      </button>
+                      {addUnitError && (
+                        <p className="err" style={{ display: "block" }}>
+                          {addUnitError}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
