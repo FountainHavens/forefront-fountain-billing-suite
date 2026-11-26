@@ -1,9 +1,44 @@
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getInvoicesList } from "@/lib/invoice-balances";
 import { buildStatementGroups, type StatementEntry, type StatementCurrencyGroup } from "@/lib/statement";
-import { CURRENCY_SYMBOLS, fmt, formatShortDate, type Currency } from "@/lib/billing-format";
+import { CURRENCY_SYMBOLS, documentFilename, fmt, formatShortDate, type Currency } from "@/lib/billing-format";
 import StatementToolbar from "@/components/StatementToolbar";
+
+/**
+ * The browser's "Save as PDF" dialog (this page's only PDF path, via
+ * window.print()) defaults the save filename to the document title. The
+ * root layout's static `metadata.title` (APP_NAME) otherwise wins on every
+ * page, so this per-page `generateMetadata` is what actually lets the
+ * statement carry the customer's name, the same `{Brand}_{Type}_
+ * {CustomerName}...` naming the real invoice/receipt downloads use -- a
+ * plain `<title>` rendered in the page body (tried first) does not override
+ * it; only the Metadata API does.
+ */
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const { id } = await params;
+  const supabase = await createClient();
+
+  const { data: developerCustomer } = await supabase.from("customers").select("company, name").eq("id", id).maybeSingle();
+  if (developerCustomer) {
+    return {
+      title: documentFilename({
+        company: developerCustomer.company,
+        type: "statement",
+        customerName: developerCustomer.name,
+        number: "",
+      }),
+    };
+  }
+
+  const { data: mayveesCustomer } = await supabase.from("mayvees_customers").select("name").eq("id", id).maybeSingle();
+  if (mayveesCustomer) {
+    return { title: documentFilename({ company: "mayvees", type: "statement", customerName: mayveesCustomer.name, number: "" }) };
+  }
+
+  return {};
+}
 
 /**
  * The info box / ledger table / totals block are identical content across
@@ -129,13 +164,12 @@ function StatementBody({
 }
 
 /**
- * Rendered twice for Mayvees: once as an invisible `<tfoot>` spacer (so the
+ * Rendered twice per company: once as an invisible `<tfoot>` spacer (so the
  * browser's table pagination reserves this exact height at the bottom of
  * every printed page, not just the last) and once as the real, visible
  * `position: fixed` footer (so it's glued to the true bottom edge of every
- * page, including a short last page, the same way Fountain/Forefront's
- * footers are). Sharing this markup keeps the two in sync automatically --
- * no hand-measured height to keep up to date.
+ * page, including a short last page). Sharing this markup keeps the two in
+ * sync automatically -- no hand-measured height to keep up to date.
  */
 function MayveesFooterLines() {
   return (
@@ -143,6 +177,15 @@ function MayveesFooterLines() {
       <span>Mayvees Facility Management Company</span>
       <span>37b Landbridge Avenue, Oniru, Victoria Island, Lagos</span>
       <span>mayveesfmcl@gmail.com &nbsp;·&nbsp; +234 805 581 6370</span>
+    </>
+  );
+}
+
+function FountainFooterLines() {
+  return (
+    <>
+      <span>Fountain Havens</span>
+      <span>Thank you for your business ◆ Please retain for your records</span>
     </>
   );
 }
@@ -328,10 +371,11 @@ export default async function CustomerStatementPage({
           // the inner table's own repeated header on page 2+ (both anchor to
           // the exact top of the page when the banner spans full width,
           // unlike Fountain's left-column sidebar, which never competes for
-          // that space). The footer has no such collision at the bottom of
-          // the page, so it stays a plain `position: fixed` sibling -- that's
-          // what glues it to the true bottom edge on every page, including a
-          // short last page, the same way Fountain's footer does.
+          // that space). The footer gets the same tfoot-spacer + fixed-div
+          // pair as Mayvees below: the invisible <tfoot> reserves this exact
+          // height on every page break so body rows never render under the
+          // real, visible `position: fixed` footer glued to the true bottom
+          // edge, including a short last page.
           <div className="statement-sheet stmt-ff" key={group.currency}>
             <div className="statement-page-bg" />
             <table className="ff-table">
@@ -354,6 +398,13 @@ export default async function CustomerStatementPage({
                   </td>
                 </tr>
               </thead>
+              <tfoot>
+                <tr>
+                  <td>
+                    <div className="ff-footer ff-footer-spacer" aria-hidden="true" />
+                  </td>
+                </tr>
+              </tfoot>
               <tbody>
                 <tr>
                   <td>
@@ -371,7 +422,7 @@ export default async function CustomerStatementPage({
                 </tr>
               </tbody>
             </table>
-            <div className="ff-footer" />
+            <div className="ff-footer ff-footer-fixed" />
           </div>
         ))
       ) : customer.company === "mayvees" ? (
@@ -460,27 +511,49 @@ export default async function CustomerStatementPage({
         ))
       ) : (
         groups.map((group) => (
+          // Same tfoot-spacer + fixed-div footer pair as Forefront/Mayvees
+          // below: the body content has to move inside a <table> to get the
+          // native per-page spacer, so the sidebar's 46.6mm offset moves from
+          // `.statement-main`'s own margin onto the `.fh-table` wrapper
+          // instead (see `.fh-table` in STATEMENT_CSS) -- otherwise it would
+          // be applied twice.
           <div className="statement-sheet stmt-fh" key={group.currency}>
             <div className="statement-page-bg" />
             <div className="statement-sidebar" />
-            <div className="statement-main">
-              <div className="statement-head">
-                <div>
-                  <h1>Customer Account Statement</h1>
-                </div>
-                <div className="statement-period">
-                  <span className="label">Statement Period</span>
-                  <span>
-                    {formatShortDate(group.rows[0]?.date || group.periodFrom)} –{" "}
-                    {formatShortDate(group.rows[group.rows.length - 1]?.date || group.periodTo)}
-                  </span>
-                </div>
-              </div>
-              <StatementBody customer={customer} property={property} unitCode={unitCode} group={group} />
-            </div>
-            <div className="statement-footer">
-              <span>Fountain Havens</span>
-              <span>Thank you for your business ◆ Please retain for your records</span>
+            <table className="fh-table">
+              <tfoot>
+                <tr>
+                  <td>
+                    <div className="statement-footer statement-footer-spacer" aria-hidden="true">
+                      <FountainFooterLines />
+                    </div>
+                  </td>
+                </tr>
+              </tfoot>
+              <tbody>
+                <tr>
+                  <td>
+                    <div className="statement-main">
+                      <div className="statement-head">
+                        <div>
+                          <h1>Customer Account Statement</h1>
+                        </div>
+                        <div className="statement-period">
+                          <span className="label">Statement Period</span>
+                          <span>
+                            {formatShortDate(group.rows[0]?.date || group.periodFrom)} –{" "}
+                            {formatShortDate(group.rows[group.rows.length - 1]?.date || group.periodTo)}
+                          </span>
+                        </div>
+                      </div>
+                      <StatementBody customer={customer} property={property} unitCode={unitCode} group={group} />
+                    </div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+            <div className="statement-footer statement-footer-fixed">
+              <FountainFooterLines />
             </div>
           </div>
         ))
@@ -503,7 +576,7 @@ const STATEMENT_CSS = `
   min-height: 210mm;
   margin: 0 auto 24px;
   box-shadow: 0 0 0 1px rgba(10, 10, 82, 0.08), 0 10px 30px rgba(10, 10, 82, 0.12);
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family: Georgia, "Times New Roman", Times, serif;
 }
 .statement-page-bg {
   display: none;
@@ -555,12 +628,20 @@ const STATEMENT_CSS = `
   min-height: 210mm;
   background: var(--stmt-deep) url("/generator-assets/fhSidebar.png") center / cover no-repeat;
 }
-.statement-main {
+.fh-table {
+  width: calc(100% - 46.6mm);
   margin-left: 46.6mm;
+  border-collapse: collapse;
+  border-spacing: 0;
+}
+.fh-table td {
+  padding: 0;
+  margin: 0;
+}
+.statement-main {
   padding: 12mm 14mm 6mm;
 }
 .statement-footer {
-  margin-left: 46.6mm;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -568,6 +649,12 @@ const STATEMENT_CSS = `
   background: var(--stmt-deep);
   color: var(--stmt-paper);
   font-size: 9.5px;
+}
+.statement-footer-spacer {
+  visibility: hidden;
+}
+.statement-footer-fixed {
+  margin-left: 46.6mm;
 }
 .statement-head {
   display: flex;
@@ -578,7 +665,6 @@ const STATEMENT_CSS = `
   margin-bottom: 14px;
 }
 .statement-head h1 {
-  font-family: Georgia, "Times New Roman", serif;
   font-size: 26px;
   margin: 0;
   color: var(--stmt-deep);
@@ -765,6 +851,9 @@ const STATEMENT_CSS = `
   height: 19mm;
   background: var(--stmt-deep) url("/generator-assets/ffFooter.png") center / cover no-repeat;
 }
+.ff-footer-spacer {
+  visibility: hidden;
+}
 
 /* Mayvees' real invoice/receipt letterhead is a plain logo + wordmark + thin
    deep rule on a white page -- no colored band or sidebar -- reused here
@@ -891,23 +980,17 @@ const STATEMENT_CSS = `
   .statement-sidebar {
     position: fixed;
   }
-  .statement-footer {
+  .statement-footer-fixed {
     position: fixed;
     bottom: 0;
     left: 0;
     right: 0;
   }
-  .statement-main {
-    padding-bottom: 22mm;
-  }
-  .ff-footer {
+  .ff-footer-fixed {
     position: fixed;
     bottom: 0;
     left: 0;
     right: 0;
-  }
-  .ff-main {
-    padding-bottom: 21mm;
   }
   .mv-footer-fixed {
     position: fixed;

@@ -163,11 +163,11 @@ export function formatShortDate(iso: string): string {
 
 export function documentFilename(params: {
   company: Company;
-  type: "invoice" | "receipt";
+  type: "invoice" | "receipt" | "statement";
   customerName: string;
   number: string;
 }): string {
-  const t = params.type === "receipt" ? "Receipt" : "Invoice";
+  const t = params.type === "receipt" ? "Receipt" : params.type === "statement" ? "Statement" : "Invoice";
   // Real document numbers now look like "FH/INV/2026/001" -- "/" isn't safe
   // in a filename (or a Storage object path segment), so swap it for "-"
   // here only; the number printed on the actual document is untouched.
