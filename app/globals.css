@@ -1169,7 +1169,12 @@ table.data tbody tr:hover td:first-child {
   box-shadow: 0 14px 32px -10px rgba(16, 27, 61, 0.18);
   padding: 5px;
   z-index: 30;
-  max-height: 260px;
+  /* Mayvees' "add new customer" form (name, Client ID, project, unit
+     number, plus the new-project fields when adding one) is taller than
+     this cap alone -- bumped up so it isn't the thing cutting the Add
+     button off again; overflow-y below still covers a long search-match
+     list on top of that. */
+  max-height: 340px;
   overflow-y: auto;
 }
 .cust-picker-item {

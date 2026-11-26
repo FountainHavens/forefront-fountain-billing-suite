@@ -37,6 +37,26 @@ export default function CustomerSelector({
   const rootRef = useRef<HTMLDivElement>(null);
   const isMayvees = company === "mayvees";
 
+  // Mayvees only -- a brand-new customer's first unit still belongs to a
+  // project, same as one added later from the Generate page (see
+  // generate-form.tsx's matching picker) -- this is the other place a
+  // Mayvees unit gets created, and it had no way to set one at all.
+  const [mayveesProjects, setMayveesProjects] = useState<{ id: string; name: string; prefix: string }[]>([]);
+  const NEW_PROJECT_OPTION = "__new__";
+  const [selectedProjectId, setSelectedProjectId] = useState("");
+  const [newProjectName, setNewProjectName] = useState("");
+  const [newProjectPrefix, setNewProjectPrefix] = useState("");
+
+  useEffect(() => {
+    if (!isMayvees) return;
+    const supabase = createClient();
+    supabase
+      .from("mayvees_projects")
+      .select("id, name, prefix")
+      .order("name")
+      .then(({ data }) => setMayveesProjects(data ?? []));
+  }, [isMayvees]);
+
   useEffect(() => {
     let active = true;
     const supabase = createClient();
@@ -105,6 +125,14 @@ export default function CustomerSelector({
       setError("Enter a Client ID -- Mayvees customers aren't numbered automatically.");
       return;
     }
+    if (isMayvees && !selectedProjectId) {
+      setError("Pick a project for this customer's unit, or add a new one.");
+      return;
+    }
+    if (isMayvees && selectedProjectId === NEW_PROJECT_OPTION && (!newProjectName.trim() || !newProjectPrefix.trim())) {
+      setError("Enter both a name and a code for the new project.");
+      return;
+    }
     setBusy(true);
     setError(null);
     const supabase = createClient();
@@ -135,16 +163,37 @@ export default function CustomerSelector({
         .select("id")
         .eq("unit_code", unitCode)
         .maybeSingle();
-      const { error: unitError } = existingUnit
-        ? await supabase.from("mayvees_units").update({ occupant_customer_id: data.id }).eq("id", existingUnit.id)
-        : await supabase.from("mayvees_units").insert({
-            unit_code: unitCode,
-            occupant_customer_id: data.id,
-            created_by: user!.id,
-          });
+      let unitError: { message: string } | null = null;
+      if (existingUnit) {
+        // Reassigning an already-known unit -- its project was set when it
+        // was first created, nothing to resolve here.
+        ({ error: unitError } = await supabase.from("mayvees_units").update({ occupant_customer_id: data.id }).eq("id", existingUnit.id));
+      } else {
+        let projectId = selectedProjectId;
+        if (projectId === NEW_PROJECT_OPTION) {
+          const { data: newProject, error: projectError } = await supabase
+            .from("mayvees_projects")
+            .insert({ name: newProjectName.trim(), prefix: newProjectPrefix.trim() })
+            .select("id, name, prefix")
+            .single();
+          if (projectError || !newProject) {
+            setBusy(false);
+            setError(projectError?.message || "Could not save the new project.");
+            return;
+          }
+          projectId = newProject.id;
+          setMayveesProjects((prev) => [...prev, newProject].sort((a, b) => a.name.localeCompare(b.name)));
+        }
+        ({ error: unitError } = await supabase.from("mayvees_units").insert({
+          unit_code: unitCode,
+          occupant_customer_id: data.id,
+          project_id: projectId,
+          created_by: user!.id,
+        }));
+      }
       setBusy(false);
       if (unitError) {
-        setError(`Customer created, but the project code could not be saved: ${unitError.message}`);
+        setError(`Customer created, but the unit could not be saved: ${unitError.message}`);
         return;
       }
 
@@ -161,6 +210,9 @@ export default function CustomerSelector({
       setNewName("");
       setNewClientId("");
       setNewProjectCode("");
+      setSelectedProjectId("");
+      setNewProjectName("");
+      setNewProjectPrefix("");
       setQuery("");
       setOpen(false);
       return;
@@ -235,21 +287,28 @@ export default function CustomerSelector({
       />
       {open && (
         <div className="cust-picker-panel">
-          {filtered.map((c) => (
-            <button
-              type="button"
-              key={c.id}
-              className="cust-picker-item"
-              onClick={() => {
-                onSelect(c);
-                setOpen(false);
-                setQuery("");
-              }}
-            >
-              <span>{c.name}</span>
-              <span className="cust-picker-item-meta">{c.customerId}</span>
-            </button>
-          ))}
+          {/* Once creating a new customer, the match list above would push
+              the form (and its Add button) past the panel's capped height,
+              off the visible/scrollable area -- Mayvees' version has an
+              extra field (Client ID) on top of the other two companies',
+              making this especially likely to happen there. Nothing to
+              search for anymore at that point anyway. */}
+          {!creating &&
+            filtered.map((c) => (
+              <button
+                type="button"
+                key={c.id}
+                className="cust-picker-item"
+                onClick={() => {
+                  onSelect(c);
+                  setOpen(false);
+                  setQuery("");
+                }}
+              >
+                <span>{c.name}</span>
+                <span className="cust-picker-item-meta">{c.customerId}</span>
+              </button>
+            ))}
           {filtered.length === 0 && !creating && <p className="empty-note">No matches.</p>}
           {!creating ? (
             <button
@@ -278,6 +337,33 @@ export default function CustomerSelector({
                   value={newClientId}
                   onChange={(e) => setNewClientId(e.target.value)}
                 />
+              )}
+              {isMayvees && (
+                <select value={selectedProjectId} onChange={(e) => setSelectedProjectId(e.target.value)}>
+                  <option value="">— Select a project —</option>
+                  {mayveesProjects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.prefix})
+                    </option>
+                  ))}
+                  <option value={NEW_PROJECT_OPTION}>+ Add a new project…</option>
+                </select>
+              )}
+              {isMayvees && selectedProjectId === NEW_PROJECT_OPTION && (
+                <>
+                  <input
+                    type="text"
+                    placeholder="Project name, e.g. Mitchel Villa"
+                    value={newProjectName}
+                    onChange={(e) => setNewProjectName(e.target.value)}
+                  />
+                  <input
+                    type="text"
+                    placeholder="Project code, e.g. MTV"
+                    value={newProjectPrefix}
+                    onChange={(e) => setNewProjectPrefix(e.target.value)}
+                  />
+                </>
               )}
               <input
                 type="text"
