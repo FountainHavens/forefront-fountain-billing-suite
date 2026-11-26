@@ -1494,6 +1494,24 @@ table.data tbody tr:hover td:first-child {
   padding: 28px 30px 70px;
 }
 
+/* Printing a page (e.g. a customer statement) should show only that page's
+   own content -- never the app's nav chrome around it. */
+@media print {
+  .mobile-topbar,
+  .sidebar,
+  .sidebar-backdrop,
+  .company-safeguard-bar {
+    display: none !important;
+  }
+  .shell-main {
+    padding: 0 !important;
+  }
+  body {
+    background: #fff !important;
+    background-image: none !important;
+  }
+}
+
 .page-header {
   display: flex;
   align-items: flex-start;

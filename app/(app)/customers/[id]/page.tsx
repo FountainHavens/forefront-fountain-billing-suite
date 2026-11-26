@@ -146,6 +146,13 @@ export default async function CustomerDetailPage({ params }: { params: Promise<{
       <PageHeader
         title={customer.name}
         description={`${customer.customer_id} · ${customer.customer_code} · ${BRANDS[customer.company as Company].account}`}
+        actions={
+          customer.company === "fountain" || customer.company === "forefront" || customer.company === "mayvees" ? (
+            <Link href={`/customers/${customer.id}/statement`} className="btn-secondary">
+              Statement of Account
+            </Link>
+          ) : undefined
+        }
       />
 
       <CustomerEditClient customer={customer} table={isMayvees ? "mayvees_customers" : "customers"} />

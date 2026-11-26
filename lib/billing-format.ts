@@ -152,6 +152,15 @@ export function formatDateLabel(iso: string): string {
   return `${MONTHS[m - 1]} ${d}, ${y}`;
 }
 
+const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** Converts any ISO date/timestamp to the "01 Jan 2026" label used on statements. */
+export function formatShortDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return `${String(d.getDate()).padStart(2, "0")} ${SHORT_MONTHS[d.getMonth()]} ${d.getFullYear()}`;
+}
+
 export function documentFilename(params: {
   company: Company;
   type: "invoice" | "receipt";

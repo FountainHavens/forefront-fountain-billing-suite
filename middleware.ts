@@ -30,7 +30,7 @@ export async function middleware(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   const { pathname } = request.nextUrl;
-  const PROTECTED_PREFIXES = ["/generate", "/admin", "/invoices", "/receipts", "/customers", "/bank-accounts"];
+  const PROTECTED_PREFIXES = ["/generate", "/admin", "/invoices", "/receipts", "/customers", "/statements", "/bank-accounts"];
   const isProtected = pathname === "/" || PROTECTED_PREFIXES.some((p) => pathname.startsWith(p));
 
   if (isProtected && !user) {
