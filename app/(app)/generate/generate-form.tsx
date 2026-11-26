@@ -52,6 +52,8 @@ interface UnitOption {
   id: string;
   unitCode: string;
   unitType: string | null;
+  /** Mayvees only -- the unit's free-text project, e.g. "Trimnell Tower". */
+  projectName: string | null;
 }
 
 function maxItemsFor(type: DocType, company: Company): number {
@@ -114,6 +116,15 @@ export default function GenerateForm({
   const [addingUnit, setAddingUnit] = useState(false);
   const [addUnitError, setAddUnitError] = useState<string | null>(null);
   const [showAddUnit, setShowAddUnit] = useState(false);
+  // Mayvees only -- a new unit is always for some project, and unlike
+  // Fountain/Forefront (whose `projects` table has no UI at all either),
+  // staff need to be able to add a brand-new one on the spot, not just
+  // pick from the existing list.
+  const [mayveesProjects, setMayveesProjects] = useState<{ id: string; name: string; prefix: string }[]>([]);
+  const NEW_PROJECT_OPTION = "__new__";
+  const [selectedProjectForNewUnit, setSelectedProjectForNewUnit] = useState("");
+  const [newProjectName, setNewProjectName] = useState("");
+  const [newProjectPrefix, setNewProjectPrefix] = useState("");
   const [invoiceRef, setInvoiceRef] = useState("");
   const [billingPeriod, setBillingPeriod] = useState("");
   const [dueDate, setDueDate] = useState("");
@@ -251,6 +262,19 @@ export default function GenerateForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [company, bankAccounts]);
 
+  // Mayvees' project list, for the "add a unit" project picker below --
+  // Fountain/Forefront's equivalent `projects` table has no UI of its own
+  // either, so this isn't replicated there yet.
+  useEffect(() => {
+    if (company !== "mayvees") return;
+    const supabase = createClient();
+    supabase
+      .from("mayvees_projects")
+      .select("id, name, prefix")
+      .order("name")
+      .then(({ data }) => setMayveesProjects(data ?? []));
+  }, [company]);
+
   // A customer may own more than one unit -- the printed "customer code"
   // should be the specific unit's code, not just the customer's own ID, so
   // staff pick which unit this document is for whenever there's more than one.
@@ -264,13 +288,26 @@ export default function GenerateForm({
     const supabase = createClient();
     const unitsQuery =
       company === "mayvees"
-        ? supabase.from("mayvees_units").select("id, unit_code, unit_type").eq("occupant_customer_id", selectedCustomer.id)
+        ? supabase.from("mayvees_units").select("id, unit_code, unit_type, project_id").eq("occupant_customer_id", selectedCustomer.id)
         : supabase.from("units").select("id, unit_code, unit_type").eq("customer_id", selectedCustomer.id);
     unitsQuery
       .order("unit_code")
-      .then(({ data }) => {
+      .then(async ({ data }) => {
         if (!active) return;
-        const units = (data ?? []).map((u) => ({ id: u.id, unitCode: u.unit_code, unitType: u.unit_type }));
+        const rows = data ?? [];
+        const projectIds = [...new Set(rows.map((u) => (u as { project_id?: string | null }).project_id).filter((v): v is string => !!v))];
+        const projectNameById = new Map<string, string>();
+        if (projectIds.length) {
+          const { data: projects } = await supabase.from("mayvees_projects").select("id, name").in("id", projectIds);
+          for (const p of projects ?? []) projectNameById.set(p.id, p.name);
+        }
+        if (!active) return;
+        const units = rows.map((u) => ({
+          id: u.id,
+          unitCode: u.unit_code,
+          unitType: u.unit_type,
+          projectName: projectNameById.get((u as { project_id?: string | null }).project_id || "") ?? null,
+        }));
         setCustomerUnits(units);
         const preselect =
           receiptForUnitId && units.some((u) => u.id === receiptForUnitId)
@@ -682,6 +719,7 @@ export default function GenerateForm({
         customerName: customerName.trim(),
         customerPhone: selectedCustomer?.phone || "",
         customerAddress: selectedCustomer?.address || "",
+        projectName: company === "mayvees" ? selectedUnit?.projectName || undefined : undefined,
         dueDate: company === "mayvees" && !isReceipt ? formatDateLabel(dueDate) || undefined : undefined,
         billingPeriod: company === "mayvees" && !isReceipt ? billingPeriod.trim() : undefined,
         invoiceRef: invoiceRef.trim(),
@@ -872,6 +910,9 @@ export default function GenerateForm({
     setCustomerCode(customer?.customerCode ?? "");
     setCustomerName(customer?.name ?? "");
     setNewProjectCodeInput("");
+    setSelectedProjectForNewUnit("");
+    setNewProjectName("");
+    setNewProjectPrefix("");
     setAddUnitError(null);
     setShowAddUnit(false);
     setLegacyReceiptInvoice(null);
@@ -879,6 +920,14 @@ export default function GenerateForm({
 
   async function handleAddProjectCode() {
     if (!selectedCustomer || !newProjectCodeInput.trim()) return;
+    if (company === "mayvees" && !selectedProjectForNewUnit) {
+      setAddUnitError("Pick a project for this unit, or add a new one.");
+      return;
+    }
+    if (company === "mayvees" && selectedProjectForNewUnit === NEW_PROJECT_OPTION && (!newProjectName.trim() || !newProjectPrefix.trim())) {
+      setAddUnitError("Enter both a name and a code for the new project.");
+      return;
+    }
     setAddingUnit(true);
     setAddUnitError(null);
     const supabase = createClient();
@@ -889,6 +938,7 @@ export default function GenerateForm({
 
     let data: { id: string; unit_code: string; unit_type: string | null } | null = null;
     let unitError: { message: string } | null = null;
+    let resolvedProjectName: string | null = null;
     if (company === "mayvees") {
       // Mayvees lives in its own tables -- attach this occupant to their
       // building by code, same as the new-customer flow in CustomerSelector.
@@ -898,6 +948,8 @@ export default function GenerateForm({
         .eq("unit_code", unitCode)
         .maybeSingle();
       if (existingUnit) {
+        // Reassigning an already-known unit -- its project was set when it
+        // was first created, nothing to resolve here.
         ({ data, error: unitError } = await supabase
           .from("mayvees_units")
           .update({ occupant_customer_id: selectedCustomer.id })
@@ -905,11 +957,30 @@ export default function GenerateForm({
           .select("id, unit_code, unit_type")
           .single());
       } else {
+        let projectId = selectedProjectForNewUnit;
+        if (projectId === NEW_PROJECT_OPTION) {
+          const { data: newProject, error: projectError } = await supabase
+            .from("mayvees_projects")
+            .insert({ name: newProjectName.trim(), prefix: newProjectPrefix.trim() })
+            .select("id, name, prefix")
+            .single();
+          if (projectError || !newProject) {
+            setAddingUnit(false);
+            setAddUnitError(projectError?.message || "Could not save the new project.");
+            return;
+          }
+          projectId = newProject.id;
+          resolvedProjectName = newProject.name;
+          setMayveesProjects((prev) => [...prev, newProject].sort((a, b) => a.name.localeCompare(b.name)));
+        } else {
+          resolvedProjectName = mayveesProjects.find((p) => p.id === projectId)?.name || null;
+        }
         ({ data, error: unitError } = await supabase
           .from("mayvees_units")
           .insert({
             occupant_customer_id: selectedCustomer.id,
             unit_code: unitCode,
+            project_id: projectId,
             created_by: user!.id,
           })
           .select("id, unit_code, unit_type")
@@ -932,12 +1003,41 @@ export default function GenerateForm({
       setAddUnitError(unitError?.message || "Could not save the project code.");
       return;
     }
-    const unit: UnitOption = { id: data.id, unitCode: data.unit_code, unitType: data.unit_type };
+    const unit: UnitOption = { id: data.id, unitCode: data.unit_code, unitType: data.unit_type, projectName: resolvedProjectName };
     setCustomerUnits((prev) => [...prev, unit]);
     setSelectedUnitId(unit.id);
     setNewProjectCodeInput("");
+    setSelectedProjectForNewUnit("");
+    setNewProjectName("");
+    setNewProjectPrefix("");
     setShowAddUnit(false);
   }
+
+  // Shown above the unit-code input whenever a brand-new Mayvees unit is
+  // being added -- every unit belongs to some project, and unlike
+  // Fountain/Forefront's `projects` table (no UI either, yet), staff need
+  // to be able to add one on the spot rather than asking for it to be
+  // added to the database separately.
+  const mayveesProjectPicker = company === "mayvees" && (
+    <div style={{ marginBottom: 8 }}>
+      <label htmlFor="unitProject">Project</label>
+      <select id="unitProject" value={selectedProjectForNewUnit} onChange={(e) => setSelectedProjectForNewUnit(e.target.value)}>
+        <option value="">— Select a project —</option>
+        {mayveesProjects.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name} ({p.prefix})
+          </option>
+        ))}
+        <option value={NEW_PROJECT_OPTION}>+ Add a new project…</option>
+      </select>
+      {selectedProjectForNewUnit === NEW_PROJECT_OPTION && (
+        <div style={{ marginTop: 8, display: "flex", gap: 8 }}>
+          <input placeholder="Project name, e.g. Mitchel Villa" value={newProjectName} onChange={(e) => setNewProjectName(e.target.value)} />
+          <input placeholder="Project code, e.g. MTV" value={newProjectPrefix} onChange={(e) => setNewProjectPrefix(e.target.value)} />
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div className="theme" style={companyThemeVars(company)}>
@@ -1085,6 +1185,7 @@ export default function GenerateForm({
                     </button>
                   ) : (
                     <div style={{ marginTop: 8 }}>
+                      {mayveesProjectPicker}
                       <input
                         id="newProjectCode"
                         placeholder={company === "mayvees" ? "e.g. JVS-009" : "e.g. TRT-006"}
@@ -1113,6 +1214,7 @@ export default function GenerateForm({
               {selectedCustomer && customerUnits.length === 0 && (
                 <div className="field" style={{ marginTop: 12 }}>
                   <label htmlFor="newProjectCode">{company === "mayvees" ? "Unit Number" : "Project Code"}</label>
+                  {mayveesProjectPicker}
                   <input
                     id="newProjectCode"
                     placeholder={company === "mayvees" ? "e.g. JVS-009" : "e.g. TRT-006"}

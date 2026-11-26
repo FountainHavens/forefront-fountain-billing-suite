@@ -60,9 +60,18 @@ export async function buildReconstructedBillingData(
       : Promise.resolve({ data: null as { customer_id: string; customer_code: string; phone: string | null; address: string | null } | null }),
     doc.unit_id
       ? isMayvees
-        ? supabase.from("mayvees_units").select("unit_code").eq("id", doc.unit_id).maybeSingle()
-        : supabase.from("units").select("unit_code").eq("id", doc.unit_id).maybeSingle()
-      : Promise.resolve({ data: null as { unit_code: string } | null }),
+        ? supabase
+            .from("mayvees_units")
+            .select("unit_code, project_id")
+            .eq("id", doc.unit_id)
+            .maybeSingle()
+        : supabase
+            .from("units")
+            .select("unit_code")
+            .eq("id", doc.unit_id)
+            .maybeSingle()
+            .then((r) => ({ data: r.data ? { ...r.data, project_id: null as string | null } : null }))
+      : Promise.resolve({ data: null as { unit_code: string; project_id: string | null } | null }),
     // Mayvees never uses a relationship manager -- purely a sales-commission
     // concept for the two developers.
     !isMayvees && doc.relationship_manager_id
@@ -86,6 +95,11 @@ export async function buildReconstructedBillingData(
       : Promise.resolve({ data: null as { description: string; quantity: number; unit_price_minor: number; line_total_minor: number }[] | null }),
   ]);
 
+  const projectName =
+    isMayvees && unit?.project_id
+      ? (await supabase.from("mayvees_projects").select("name").eq("id", unit.project_id).maybeSingle()).data?.name || null
+      : null;
+
   const amount = doc.amount_minor / 100;
   const currency = doc.currency as Currency;
   const docLabel = doc.doc_type === "invoice" ? "Invoice" : "Receipt";
@@ -100,6 +114,7 @@ export async function buildReconstructedBillingData(
     customerName: doc.customer,
     customerPhone: customer?.phone || "",
     customerAddress: customer?.address || undefined,
+    projectName: projectName || undefined,
     dueDate: doc.due_date ? formatDateLabel(doc.due_date) : undefined,
     billingPeriod: doc.billing_period || undefined,
     invoiceRef: doc.invoice_ref || "",

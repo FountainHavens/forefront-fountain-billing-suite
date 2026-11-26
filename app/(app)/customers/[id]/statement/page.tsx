@@ -249,7 +249,7 @@ export default async function CustomerStatementPage({
           .eq("customer_ref_id", id)
           .order("created_at", { ascending: true }),
     isMayvees
-      ? supabase.from("mayvees_units").select("id, unit_code, unit_type, project_name").eq("occupant_customer_id", id).order("unit_code")
+      ? supabase.from("mayvees_units").select("id, unit_code, unit_type, project_id").eq("occupant_customer_id", id).order("unit_code")
       : supabase.from("units").select("id, unit_code, unit_type, project_id").eq("customer_id", id).order("unit_code"),
   ]);
 
@@ -258,15 +258,15 @@ export default async function CustomerStatementPage({
   const unitsRaw = unitsResult.data ?? [];
   const unitCodeById = new Map(unitsRaw.map((u) => [u.id, u.unit_code]));
 
-  // Developer units point at a project by id (resolved below); Mayvees units
-  // already carry their project as free text -- either way, each unit ends
-  // up with the same `projectLabel` field so the property/unit logic past
-  // this point never needs to know which company it's looking at.
-  const projectIds = isMayvees
-    ? []
-    : [...new Set((unitsRaw as { project_id?: string | null }[]).map((u) => u.project_id).filter((v): v is string => !!v))];
+  // Both companies' units point at a project by id now (mayvees_projects
+  // for Mayvees, see 0028_mayvees_projects.sql; projects for the other two)
+  // -- same shape either way, just a different table to resolve it from.
+  const projectIds = [...new Set((unitsRaw as { project_id?: string | null }[]).map((u) => u.project_id).filter((v): v is string => !!v))];
   const { data: projects } = projectIds.length
-    ? await supabase.from("projects").select("id, name, prefix").in("id", projectIds)
+    ? await supabase
+        .from(isMayvees ? "mayvees_projects" : "projects")
+        .select("id, name, prefix")
+        .in("id", projectIds)
     : { data: [] as { id: string; name: string; prefix: string | null }[] };
   const projectNameById = new Map((projects ?? []).map((p) => [p.id, p.name]));
   // The short code (e.g. "TRT", "TOA") shown wherever "project code"
@@ -277,14 +277,8 @@ export default async function CustomerStatementPage({
     id: u.id,
     unit_code: u.unit_code,
     unit_type: u.unit_type,
-    projectLabel: isMayvees
-      ? (u as { project_name?: string | null }).project_name ?? null
-      : projectNameById.get((u as { project_id?: string | null }).project_id || "") ?? null,
-    // Mayvees units only ever carry a free-text project name, no separate
-    // code -- reused as its own code there, same as projectLabel above.
-    projectCode: isMayvees
-      ? (u as { project_name?: string | null }).project_name ?? null
-      : projectCodeById.get((u as { project_id?: string | null }).project_id || "") ?? null,
+    projectLabel: projectNameById.get((u as { project_id?: string | null }).project_id || "") ?? null,
+    projectCode: projectCodeById.get((u as { project_id?: string | null }).project_id || "") ?? null,
   }));
 
   // Filtering by project (not by individual unit) because some customers

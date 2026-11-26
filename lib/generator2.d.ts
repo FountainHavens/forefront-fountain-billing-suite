@@ -54,6 +54,8 @@ export interface BillingData {
   customerPhone?: string;
   /** Only rendered by Mayvees' layout ("Client Address" line under Bill To). */
   customerAddress?: string;
+  /** Only rendered by Mayvees' layout, directly above the client address. */
+  projectName?: string;
   /** Only rendered on Mayvees invoices -- a real per-invoice due date. */
   dueDate?: string;
   /** Only rendered on Mayvees invoices, e.g. "Jan 2026 - Dec 2026". */
