@@ -538,26 +538,45 @@ export default function GenerateForm({
           );
         }
       } else {
-        // Forefront/Fountain never persisted real line items -- only the
-        // total ever existed outside the original PDF's bytes. One
-        // placeholder item, same wording lib/reconstruct-document.ts
-        // already uses for the exact same gap, so it reads consistently
-        // wherever it shows up.
-        const docLabel = doc.doc_type === "invoice" ? "Invoice" : "Receipt";
-        setItems(
-          resizeItems(
-            [
-              {
-                description: `${docLabel} #${doc.number} (reconstructed copy -- original line items not stored)`,
-                rawAmount: fmt(doc.amount_minor / 100),
+        // Same persistence Mayvees already gets (see document_items
+        // migration) -- a document created or edited since that landed has
+        // its real description here; one from before it (or a legacy
+        // Storage-only row with nothing recovered yet) falls back to the
+        // placeholder lib/reconstruct-document.ts also uses for the same gap.
+        const { data: existingItems } = await supabase
+          .from("document_items")
+          .select("description, amount_minor")
+          .eq("document_id", doc.id)
+          .order("sort_order", { ascending: true });
+        if (existingItems && existingItems.length > 0) {
+          setItems(
+            resizeItems(
+              existingItems.map((it) => ({
+                description: it.description,
+                rawAmount: fmt(it.amount_minor / 100),
                 rawQuantity: "",
                 rawUnitPrice: "",
-              },
-            ],
-            maxItemsFor(doc.doc_type as DocType, doc.company as Company)
-          )
-        );
-        setPlaceholderItemNotice(true);
+              })),
+              maxItemsFor(doc.doc_type as DocType, doc.company as Company)
+            )
+          );
+        } else {
+          const docLabel = doc.doc_type === "invoice" ? "Invoice" : "Receipt";
+          setItems(
+            resizeItems(
+              [
+                {
+                  description: `${docLabel} #${doc.number} (reconstructed copy -- original line items not stored)`,
+                  rawAmount: fmt(doc.amount_minor / 100),
+                  rawQuantity: "",
+                  rawUnitPrice: "",
+                },
+              ],
+              maxItemsFor(doc.doc_type as DocType, doc.company as Company)
+            )
+          );
+          setPlaceholderItemNotice(true);
+        }
       }
 
       if (doc.doc_type === "invoice") {
@@ -780,6 +799,21 @@ export default function GenerateForm({
             sort_order: i,
           }));
         if (itemRows.length > 0) await supabase.from("mayvees_document_items").insert(itemRows);
+      } else {
+        // Same persistence Mayvees already gets (see document_items
+        // migration) -- Fountain/Forefront never had anywhere to keep the
+        // real description once the PDF was generated, which is why their
+        // statements could only ever show a generic fallback line.
+        if (isEditMode) await supabase.from("document_items").delete().eq("document_id", documentId);
+        const itemRows = items
+          .filter((it) => it.description.trim() && parseAmount(it.rawAmount) > 0)
+          .map((it, i) => ({
+            document_id: documentId,
+            description: it.description.trim(),
+            amount_minor: Math.round(parseAmount(it.rawAmount) * 100),
+            sort_order: i,
+          }));
+        if (itemRows.length > 0) await supabase.from("document_items").insert(itemRows);
       }
 
       if (!isReceipt && isEditMode) {

@@ -6,35 +6,35 @@ import { useState } from "react";
 export default function StatementToolbar({
   from,
   to,
-  units,
-  unit,
+  projects,
+  project,
 }: {
   from: string;
   to: string;
-  units: string[];
-  unit: string;
+  projects: string[];
+  project: string;
 }) {
   const router = useRouter();
   const [fromVal, setFromVal] = useState(from);
   const [toVal, setToVal] = useState(to);
-  const [unitVal, setUnitVal] = useState(unit);
+  const [projectVal, setProjectVal] = useState(project);
 
   function apply() {
     const params = new URLSearchParams();
     if (fromVal) params.set("from", fromVal);
     if (toVal) params.set("to", toVal);
-    if (unitVal) params.set("unit", unitVal);
+    if (projectVal) params.set("project", projectVal);
     router.push(`?${params.toString()}`);
   }
 
   return (
     <div className="statement-toolbar no-print">
-      {units.length > 1 && (
+      {projects.length > 1 && (
         <div className="field">
-          <label htmlFor="stmtUnit">Property</label>
-          <select id="stmtUnit" value={unitVal} onChange={(e) => setUnitVal(e.target.value)}>
-            <option value="">All properties (combined)</option>
-            {units.map((code) => (
+          <label htmlFor="stmtProject">Project</label>
+          <select id="stmtProject" value={projectVal} onChange={(e) => setProjectVal(e.target.value)}>
+            <option value="">All projects (combined)</option>
+            {projects.map((code) => (
               <option key={code} value={code}>
                 {code}
               </option>

@@ -65,15 +65,15 @@ function StatementBody({
   return (
     <>
       <div className="statement-info">
-        <div className="row">
+        <div className="row single">
           <span className="k">Customer Name</span>
           <span className="v">{customer.name}</span>
-          <span className="k">Customer ID</span>
-          <span className="v">{customer.customer_id}</span>
         </div>
-        <div className="row single">
+        <div className="row">
           <span className="k">Property</span>
           <span className="v">{property}</span>
+          <span className="k">Customer ID</span>
+          <span className="v">{customer.customer_id}</span>
         </div>
         <div className="row">
           <span className="k">Unit No.</span>
@@ -195,10 +195,10 @@ export default async function CustomerStatementPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ from?: string; to?: string; unit?: string }>;
+  searchParams: Promise<{ from?: string; to?: string; project?: string }>;
 }) {
   const { id } = await params;
-  const { from, to, unit: unitFilter } = await searchParams;
+  const { from, to, project: projectFilter } = await searchParams;
   const supabase = await createClient();
 
   const SUPPORTED_COMPANIES = ["fountain", "forefront", "mayvees"];
@@ -266,9 +266,12 @@ export default async function CustomerStatementPage({
     ? []
     : [...new Set((unitsRaw as { project_id?: string | null }[]).map((u) => u.project_id).filter((v): v is string => !!v))];
   const { data: projects } = projectIds.length
-    ? await supabase.from("projects").select("id, name").in("id", projectIds)
-    : { data: [] as { id: string; name: string }[] };
+    ? await supabase.from("projects").select("id, name, prefix").in("id", projectIds)
+    : { data: [] as { id: string; name: string; prefix: string | null }[] };
   const projectNameById = new Map((projects ?? []).map((p) => [p.id, p.name]));
+  // The short code (e.g. "TRT", "TOA") shown wherever "project code"
+  // matters -- falls back to the full name for a project with none set.
+  const projectCodeById = new Map((projects ?? []).map((p) => [p.id, p.prefix || p.name]));
 
   const units = unitsRaw.map((u) => ({
     id: u.id,
@@ -277,23 +280,57 @@ export default async function CustomerStatementPage({
     projectLabel: isMayvees
       ? (u as { project_name?: string | null }).project_name ?? null
       : projectNameById.get((u as { project_id?: string | null }).project_id || "") ?? null,
+    // Mayvees units only ever carry a free-text project name, no separate
+    // code -- reused as its own code there, same as projectLabel above.
+    projectCode: isMayvees
+      ? (u as { project_name?: string | null }).project_name ?? null
+      : projectCodeById.get((u as { project_id?: string | null }).project_id || "") ?? null,
   }));
 
-  // "all" or an unknown unit code both mean no property filter -- only a
-  // code that actually matches one of this customer's own units narrows it.
-  const activeUnitFilter = unitFilter && units.some((u) => u.unit_code === unitFilter) ? unitFilter : null;
+  // Filtering by project (not by individual unit) because some customers
+  // own more than one unit in the same project -- a unit-only filter could
+  // never show "everything in Project X" for them, only one unit at a time.
+  const projectCodes = [...new Set(units.map((u) => u.projectCode).filter((v): v is string => !!v))];
+  const activeProjectFilter = projectFilter && projectCodes.includes(projectFilter) ? projectFilter : null;
+  const unitCodesInProject = activeProjectFilter
+    ? new Set(units.filter((u) => u.projectCode === activeProjectFilter).map((u) => u.unit_code))
+    : null;
 
-  const invoices = activeUnitFilter ? allCustomerInvoices.filter((inv) => inv.unitCode === activeUnitFilter) : allCustomerInvoices;
-  const receipts = activeUnitFilter
-    ? allReceipts.filter((r) => (r.unit_id ? unitCodeById.get(r.unit_id) : null) === activeUnitFilter)
+  const invoices = unitCodesInProject
+    ? allCustomerInvoices.filter((inv) => !!inv.unitCode && unitCodesInProject.has(inv.unitCode))
+    : allCustomerInvoices;
+  const receipts = unitCodesInProject
+    ? allReceipts.filter((r) => {
+        const code = r.unit_id ? unitCodeById.get(r.unit_id) : null;
+        return !!code && unitCodesInProject.has(code);
+      })
     : allReceipts;
+
+  // Real persisted line-item descriptions -- mayvees_document_items for
+  // Mayvees (see 0023_mayvees_line_items_address_due_date.sql), document_items
+  // for Fountain/Forefront (see 0027_document_items.sql). A document created
+  // before its respective migration, or with no items recorded, falls back
+  // to the generic text below.
+  const itemDescByDocId = new Map<string, string>();
+  const docIds = [...invoices.map((inv) => inv.id), ...receipts.map((r) => r.id)];
+  if (docIds.length) {
+    const { data: items } = await supabase
+      .from(isMayvees ? "mayvees_document_items" : "document_items")
+      .select("document_id, description")
+      .in("document_id", docIds)
+      .order("sort_order", { ascending: true });
+    for (const it of items ?? []) {
+      const prev = itemDescByDocId.get(it.document_id);
+      itemDescByDocId.set(it.document_id, prev ? `${prev}; ${it.description}` : it.description);
+    }
+  }
 
   const entries: StatementEntry[] = [];
 
   for (const inv of invoices) {
     entries.push({
       date: inv.createdAt,
-      description: inv.unitCode ? `Invoice — ${inv.unitCode}` : "Invoice",
+      description: itemDescByDocId.get(inv.id) || (inv.unitCode ? `Invoice — ${inv.unitCode}` : "Invoice"),
       ref: inv.number,
       debitMinor: Math.round(inv.amount * 100),
       creditMinor: 0,
@@ -303,7 +340,7 @@ export default async function CustomerStatementPage({
   for (const r of receipts) {
     entries.push({
       date: r.created_at,
-      description: r.payment_method ? `Payment received — ${r.payment_method}` : "Payment received",
+      description: itemDescByDocId.get(r.id) || (r.payment_method ? `Payment received — ${r.payment_method}` : "Payment received"),
       ref: r.number,
       debitMinor: 0,
       creditMinor: r.amount_minor,
@@ -313,7 +350,7 @@ export default async function CustomerStatementPage({
 
   // Starting balance is a customer-level carryover, not tied to any one
   // property -- only folded in when viewing the combined, unfiltered statement.
-  if (!activeUnitFilter && customer.starting_balance_minor > 0) {
+  if (!activeProjectFilter && customer.starting_balance_minor > 0) {
     const earliestTime = entries.length
       ? Math.min(...entries.map((e) => new Date(e.date).getTime()))
       : new Date(customer.created_at).getTime();
@@ -332,20 +369,21 @@ export default async function CustomerStatementPage({
   const groups = buildStatementGroups(entries, { from, to });
 
   // The property/unit header shows a specific unit whenever there's exactly
-  // one to show -- either the customer only owns one, or the filter above
-  // narrowed it down to one. Otherwise it falls back to a "multiple" label
-  // rather than disappearing -- these fields are always on the statement.
-  const singleUnit = activeUnitFilter
-    ? units.find((u) => u.unit_code === activeUnitFilter) || null
-    : units.length === 1
-      ? units[0]
-      : null;
+  // one to show -- either across the whole customer, or within the active
+  // project filter (which can still be more than one, for a customer with
+  // several units in that same project). Otherwise it falls back to a
+  // "multiple" label rather than disappearing -- these fields are always
+  // on the statement.
+  const relevantUnits = activeProjectFilter ? units.filter((u) => u.projectCode === activeProjectFilter) : units;
+  const singleUnit = relevantUnits.length === 1 ? relevantUnits[0] : null;
   const property = singleUnit
     ? [singleUnit.projectLabel, singleUnit.unit_type].filter(Boolean).join(" — ") || "—"
-    : units.length > 1
-      ? "Multiple Properties"
+    : relevantUnits.length > 1
+      ? activeProjectFilter
+        ? relevantUnits[0].projectLabel || activeProjectFilter
+        : "Multiple Properties"
       : "—";
-  const unitCode = singleUnit ? singleUnit.unit_code : units.length > 1 ? units.map((u) => u.unit_code).join(", ") : "—";
+  const unitCode = singleUnit ? singleUnit.unit_code : relevantUnits.length > 1 ? relevantUnits.map((u) => u.unit_code).join(", ") : "—";
 
   const defaultFrom = groups[0]?.periodFrom ? groups[0].periodFrom.slice(0, 10) : "";
   const defaultTo = groups[0]?.periodTo ? groups[0].periodTo.slice(0, 10) : "";
@@ -356,8 +394,8 @@ export default async function CustomerStatementPage({
       <StatementToolbar
         from={from || defaultFrom}
         to={to || defaultTo}
-        units={units.map((u) => u.unit_code)}
-        unit={activeUnitFilter || ""}
+        projects={projectCodes.sort()}
+        project={activeProjectFilter || ""}
       />
 
       {groups.length === 0 ? (
