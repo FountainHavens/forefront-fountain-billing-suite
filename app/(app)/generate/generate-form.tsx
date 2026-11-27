@@ -14,6 +14,7 @@ import {
   fmt,
   formatDateLabel,
   todayISO,
+  unitProjectPrefixMismatch,
   type Company,
   type Currency,
 } from "@/lib/billing-format";
@@ -116,12 +117,14 @@ export default function GenerateForm({
   const [addingUnit, setAddingUnit] = useState(false);
   const [addUnitError, setAddUnitError] = useState<string | null>(null);
   const [showAddUnit, setShowAddUnit] = useState(false);
-  // Mayvees only -- a new unit is always for some project, and unlike
-  // Fountain/Forefront (whose `projects` table has no UI at all either),
-  // staff need to be able to add a brand-new one on the spot, not just
-  // pick from the existing list.
-  const [mayveesProjects, setMayveesProjects] = useState<{ id: string; name: string; prefix: string }[]>([]);
+  // A new unit is always for some project -- mayvees_projects for Mayvees,
+  // the shared (company-scoped) projects table for the other two. Staff
+  // can add a brand-new one on the spot for Mayvees; for Fountain/Forefront
+  // only an admin can, matching that table's existing "admins can insert
+  // projects" policy -- non-admin staff just pick from the existing list.
+  const [projects, setProjects] = useState<{ id: string; name: string; prefix: string | null }[]>([]);
   const NEW_PROJECT_OPTION = "__new__";
+  const canCreateProject = company === "mayvees" || role === "admin";
   const [selectedProjectForNewUnit, setSelectedProjectForNewUnit] = useState("");
   const [newProjectName, setNewProjectName] = useState("");
   const [newProjectPrefix, setNewProjectPrefix] = useState("");
@@ -262,17 +265,14 @@ export default function GenerateForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [company, bankAccounts]);
 
-  // Mayvees' project list, for the "add a unit" project picker below --
-  // Fountain/Forefront's equivalent `projects` table has no UI of its own
-  // either, so this isn't replicated there yet.
+  // This company's project list, for the "add a unit" project picker below.
   useEffect(() => {
-    if (company !== "mayvees") return;
     const supabase = createClient();
-    supabase
-      .from("mayvees_projects")
-      .select("id, name, prefix")
-      .order("name")
-      .then(({ data }) => setMayveesProjects(data ?? []));
+    const query =
+      company === "mayvees"
+        ? supabase.from("mayvees_projects").select("id, name, prefix").order("name")
+        : supabase.from("projects").select("id, name, prefix").eq("company", company).order("name");
+    query.then(({ data }) => setProjects(data ?? []));
   }, [company]);
 
   // A customer may own more than one unit -- the printed "customer code"
@@ -920,11 +920,11 @@ export default function GenerateForm({
 
   async function handleAddProjectCode() {
     if (!selectedCustomer || !newProjectCodeInput.trim()) return;
-    if (company === "mayvees" && !selectedProjectForNewUnit) {
-      setAddUnitError("Pick a project for this unit, or add a new one.");
+    if (!selectedProjectForNewUnit) {
+      setAddUnitError(`Pick a project for this ${company === "mayvees" ? "unit" : "project code"}, or add a new one.`);
       return;
     }
-    if (company === "mayvees" && selectedProjectForNewUnit === NEW_PROJECT_OPTION && (!newProjectName.trim() || !newProjectPrefix.trim())) {
+    if (selectedProjectForNewUnit === NEW_PROJECT_OPTION && (!newProjectName.trim() || !newProjectPrefix.trim())) {
       setAddUnitError("Enter both a name and a code for the new project.");
       return;
     }
@@ -971,9 +971,9 @@ export default function GenerateForm({
           }
           projectId = newProject.id;
           resolvedProjectName = newProject.name;
-          setMayveesProjects((prev) => [...prev, newProject].sort((a, b) => a.name.localeCompare(b.name)));
+          setProjects((prev) => [...prev, newProject].sort((a, b) => a.name.localeCompare(b.name)));
         } else {
-          resolvedProjectName = mayveesProjects.find((p) => p.id === projectId)?.name || null;
+          resolvedProjectName = projects.find((p) => p.id === projectId)?.name || null;
         }
         ({ data, error: unitError } = await supabase
           .from("mayvees_units")
@@ -987,12 +987,28 @@ export default function GenerateForm({
           .single());
       }
     } else {
+      let projectId = selectedProjectForNewUnit;
+      if (projectId === NEW_PROJECT_OPTION) {
+        const { data: newProject, error: projectError } = await supabase
+          .from("projects")
+          .insert({ company, name: newProjectName.trim(), prefix: newProjectPrefix.trim() })
+          .select("id, name, prefix")
+          .single();
+        if (projectError || !newProject) {
+          setAddingUnit(false);
+          setAddUnitError(projectError?.message || "Could not save the new project.");
+          return;
+        }
+        projectId = newProject.id;
+        setProjects((prev) => [...prev, newProject].sort((a, b) => a.name.localeCompare(b.name)));
+      }
       ({ data, error: unitError } = await supabase
         .from("units")
         .insert({
           company,
           customer_id: selectedCustomer.id,
           unit_code: unitCode,
+          project_id: projectId,
           created_by: user!.id,
         })
         .select("id, unit_code, unit_type")
@@ -1013,23 +1029,27 @@ export default function GenerateForm({
     setShowAddUnit(false);
   }
 
-  // Shown above the unit-code input whenever a brand-new Mayvees unit is
-  // being added -- every unit belongs to some project, and unlike
-  // Fountain/Forefront's `projects` table (no UI either, yet), staff need
-  // to be able to add one on the spot rather than asking for it to be
-  // added to the database separately.
-  const mayveesProjectPicker = company === "mayvees" && (
+  // Shown above the unit-code input whenever a brand-new unit is being
+  // added -- every unit belongs to some project. Only Mayvees and admins
+  // (on Fountain/Forefront) can add a brand-new one on the spot; everyone
+  // else just picks from the existing list, matching each table's own
+  // insert policy.
+  const projectPicker = (
     <div style={{ marginBottom: 8 }}>
       <label htmlFor="unitProject">Project</label>
       <select id="unitProject" value={selectedProjectForNewUnit} onChange={(e) => setSelectedProjectForNewUnit(e.target.value)}>
         <option value="">— Select a project —</option>
-        {mayveesProjects.map((p) => (
+        {projects.map((p) => (
           <option key={p.id} value={p.id}>
-            {p.name} ({p.prefix})
+            {p.name}
+            {p.prefix ? ` (${p.prefix})` : ""}
           </option>
         ))}
-        <option value={NEW_PROJECT_OPTION}>+ Add a new project…</option>
+        {canCreateProject && <option value={NEW_PROJECT_OPTION}>+ Add a new project…</option>}
       </select>
+      {!canCreateProject && (
+        <p className="hint">Only an admin can add a new project -- ask one to add it first if it&apos;s not listed.</p>
+      )}
       {selectedProjectForNewUnit === NEW_PROJECT_OPTION && (
         <div style={{ marginTop: 8, display: "flex", gap: 8 }}>
           <input placeholder="Project name, e.g. Mitchel Villa" value={newProjectName} onChange={(e) => setNewProjectName(e.target.value)} />
@@ -1038,6 +1058,21 @@ export default function GenerateForm({
       )}
     </div>
   );
+
+  // Picking the wrong project from the dropdown isn't something the app
+  // can block -- the unit number and the project are two separate inputs --
+  // but it can flag the mismatch so it doesn't go unnoticed.
+  const selectedProjectPrefix =
+    selectedProjectForNewUnit === NEW_PROJECT_OPTION
+      ? newProjectPrefix
+      : projects.find((p) => p.id === selectedProjectForNewUnit)?.prefix || "";
+  const unitProjectMismatchWarning =
+    selectedProjectPrefix && unitProjectPrefixMismatch(newProjectCodeInput, selectedProjectPrefix) ? (
+      <p className="warn">
+        &quot;{newProjectCodeInput}&quot; doesn&apos;t start with &quot;{selectedProjectPrefix}&quot; -- double check this unit really
+        belongs to the selected project.
+      </p>
+    ) : null;
 
   return (
     <div className="theme" style={companyThemeVars(company)}>
@@ -1154,6 +1189,7 @@ export default function GenerateForm({
                 selected={selectedCustomer}
                 fallbackName={customerFallbackName}
                 onSelect={handleCustomerSelect}
+                isAdmin={role === "admin"}
               />
               {!selectedCustomer && <p className="hint">Search an existing customer, or add a new one.</p>}
 
@@ -1185,13 +1221,14 @@ export default function GenerateForm({
                     </button>
                   ) : (
                     <div style={{ marginTop: 8 }}>
-                      {mayveesProjectPicker}
+                      {projectPicker}
                       <input
                         id="newProjectCode"
                         placeholder={company === "mayvees" ? "e.g. JVS-009" : "e.g. TRT-006"}
                         value={newProjectCodeInput}
                         onChange={(e) => setNewProjectCodeInput(e.target.value)}
                       />
+                      {unitProjectMismatchWarning}
                       <button
                         type="button"
                         className="btn-secondary"
@@ -1214,13 +1251,14 @@ export default function GenerateForm({
               {selectedCustomer && customerUnits.length === 0 && (
                 <div className="field" style={{ marginTop: 12 }}>
                   <label htmlFor="newProjectCode">{company === "mayvees" ? "Unit Number" : "Project Code"}</label>
-                  {mayveesProjectPicker}
+                  {projectPicker}
                   <input
                     id="newProjectCode"
                     placeholder={company === "mayvees" ? "e.g. JVS-009" : "e.g. TRT-006"}
                     value={newProjectCodeInput}
                     onChange={(e) => setNewProjectCodeInput(e.target.value)}
                   />
+                  {unitProjectMismatchWarning}
                   <button
                     type="button"
                     className="btn-secondary"

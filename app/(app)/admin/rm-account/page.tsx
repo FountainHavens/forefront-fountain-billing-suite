@@ -11,6 +11,10 @@ interface SearchParams {
   company?: string;
   from?: string;
   to?: string;
+  /** Optional -- never required. Omitted shows/exports every RM combined,
+   *  same as before this filter existed; "unassigned" narrows to receipts
+   *  with no RM stamped. */
+  rm?: string;
 }
 
 export default async function RmAccountPage({
@@ -35,13 +39,15 @@ export default async function RmAccountPage({
   if (params.company) receiptsQuery = receiptsQuery.eq("company", params.company);
   if (gte) receiptsQuery = receiptsQuery.gte("created_at", gte);
   if (lte) receiptsQuery = receiptsQuery.lte("created_at", lte);
+  if (params.rm === "unassigned") receiptsQuery = receiptsQuery.is("relationship_manager_id", null);
+  else if (params.rm) receiptsQuery = receiptsQuery.eq("relationship_manager_id", params.rm);
 
   const [{ data: managers }, { data: receipts }] = await Promise.all([
     supabase.from("relationship_managers").select("id, name").order("name"),
     receiptsQuery,
   ]);
 
-  const hasFilters = Boolean(params.company || params.from || params.to);
+  const hasFilters = Boolean(params.company || params.from || params.to || params.rm);
   const monthRange = currentMonthRange();
   const quarterRange = currentQuarterRange();
 
@@ -52,7 +58,7 @@ export default async function RmAccountPage({
         description="Everything relationship-manager-related: the team list and the income they've brought in."
         actions={
           <Link
-            href={`/api/rm-account/export${buildQuery({ company: params.company, from: params.from, to: params.to })}`}
+            href={`/api/rm-account/export${buildQuery({ company: params.company, from: params.from, to: params.to, rm: params.rm })}`}
             className="btn-secondary"
           >
             <DownloadIcon />
@@ -74,6 +80,18 @@ export default async function RmAccountPage({
               ))}
             </select>
           </div>
+          <div className="field" style={{ width: 200 }}>
+            <label htmlFor="rm">Relationship manager</label>
+            <select id="rm" name="rm" defaultValue={params.rm || ""}>
+              <option value="">All relationship managers</option>
+              {(managers ?? []).map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+              <option value="unassigned">Unassigned</option>
+            </select>
+          </div>
           <div className="field" style={{ width: 160 }}>
             <label htmlFor="from">From</label>
             <input id="from" name="from" type="date" defaultValue={params.from || ""} />
@@ -93,17 +111,17 @@ export default async function RmAccountPage({
           )}
         </form>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 15, marginTop: 15, fontSize: 12.5 }}>
-          <Link href={`/admin/rm-account${buildQuery({ company: params.company })}`} className="section-link">
+          <Link href={`/admin/rm-account${buildQuery({ company: params.company, rm: params.rm })}`} className="section-link">
             All time
           </Link>
           <Link
-            href={`/admin/rm-account${buildQuery({ company: params.company, from: monthRange.from, to: monthRange.to })}`}
+            href={`/admin/rm-account${buildQuery({ company: params.company, rm: params.rm, from: monthRange.from, to: monthRange.to })}`}
             className="section-link"
           >
             This month
           </Link>
           <Link
-            href={`/admin/rm-account${buildQuery({ company: params.company, from: quarterRange.from, to: quarterRange.to })}`}
+            href={`/admin/rm-account${buildQuery({ company: params.company, rm: params.rm, from: quarterRange.from, to: quarterRange.to })}`}
             className="section-link"
           >
             This quarter
@@ -114,6 +132,7 @@ export default async function RmAccountPage({
       <RelationshipManagersClient
         managers={managers ?? []}
         receipts={(receipts ?? []).map((r) => ({ ...r, amount: r.amount_minor / 100 }))}
+        exportFilters={{ company: params.company, from: params.from, to: params.to }}
       />
     </div>
   );

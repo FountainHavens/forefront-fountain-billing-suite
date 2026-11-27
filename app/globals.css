@@ -29,6 +29,8 @@
 
   --danger: #b4232a;
   --danger-soft: #fbebeb;
+  --warn: #9a6400;
+  --warn-soft: #fdf3e0;
   --pill-paid: #1c7a3d;
   --pill-paid-soft: #e5f4ea;
   --pill-overdue: #a3350f;
@@ -733,6 +735,18 @@ button:focus-visible {
   padding: 10px 13px;
   background: var(--danger-soft);
   border-left: 3px solid var(--danger);
+  border-radius: 8px;
+}
+/* A heads-up, not a hard error -- e.g. a unit number's prefix not matching
+   its selected project's code. Shown inline, never blocks submission. */
+.warn {
+  margin-top: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--warn);
+  padding: 10px 13px;
+  background: var(--warn-soft);
+  border-left: 3px solid var(--warn);
   border-radius: 8px;
 }
 .ok {

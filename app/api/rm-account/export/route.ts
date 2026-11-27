@@ -18,6 +18,11 @@ export async function GET(request: Request) {
   const company = url.searchParams.get("company") || undefined;
   const from = url.searchParams.get("from") || undefined;
   const to = url.searchParams.get("to") || undefined;
+  // Optional, not required -- omitted (the default) exports every RM
+  // combined in one file, same as before this filter existed. Set to a
+  // real relationship_manager_id to export just that one, or to the
+  // literal "unassigned" to export only receipts with no RM stamped.
+  const rm = url.searchParams.get("rm") || undefined;
   const { gte, lte } = dayBounds(from, to);
 
   const [{ data: managers }, receiptsResult] = await Promise.all([
@@ -31,6 +36,8 @@ export async function GET(request: Request) {
       if (company) q = q.eq("company", company);
       if (gte) q = q.gte("created_at", gte);
       if (lte) q = q.lte("created_at", lte);
+      if (rm === "unassigned") q = q.is("relationship_manager_id", null);
+      else if (rm) q = q.eq("relationship_manager_id", rm);
       return q;
     })(),
   ]);
@@ -54,5 +61,7 @@ export async function GET(request: Request) {
   );
 
   const stamp = new Date().toISOString().slice(0, 10);
-  return csvResponse(`rm-account_${stamp}.csv`, csv);
+  const rmSlug = rm === "unassigned" ? "unassigned" : rm ? (nameById.get(rm) || "rm").replace(/[^\w-]+/g, "_") : null;
+  const filename = rmSlug ? `rm-account_${rmSlug}_${stamp}.csv` : `rm-account_${stamp}.csv`;
+  return csvResponse(filename, csv);
 }

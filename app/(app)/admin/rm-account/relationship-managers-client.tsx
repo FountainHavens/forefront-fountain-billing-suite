@@ -2,8 +2,11 @@
 
 import { useState, type FormEvent, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { BRANDS, CURRENCY_SYMBOLS, fmt, type Company, type Currency } from "@/lib/billing-format";
+import { buildQuery } from "@/lib/query-string";
+import { DownloadIcon } from "@/components/icons";
 
 interface RelationshipManager {
   id: string;
@@ -24,9 +27,13 @@ interface ReceiptRow {
 export default function RelationshipManagersClient({
   managers,
   receipts,
+  exportFilters,
 }: {
   managers: RelationshipManager[];
   receipts: ReceiptRow[];
+  /** The page's current company/date filters, carried into each row's own
+   *  export link so exporting one RM doesn't silently drop them. */
+  exportFilters: { company?: string; from?: string; to?: string };
 }) {
   const router = useRouter();
   const [name, setName] = useState("");
@@ -122,6 +129,16 @@ export default function RelationshipManagersClient({
                             .join(" · ")}
                       {row.receipts.length > 0 ? ` · ${row.receipts.length} receipt${row.receipts.length === 1 ? "" : "s"}` : ""}
                     </span>
+                    {row.receipts.length > 0 && (
+                      <Link
+                        href={`/api/rm-account/export${buildQuery({ ...exportFilters, rm: row.id })}`}
+                        className="btn-secondary"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <DownloadIcon />
+                        Export
+                      </Link>
+                    )}
                     {row.deletable && (
                       <button type="button" className="btn-secondary" disabled={busy} onClick={(e) => handleDelete(e, row.id)}>
                         Delete

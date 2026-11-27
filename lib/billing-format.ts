@@ -128,6 +128,19 @@ export function sanitizeName(s: string): string {
   return (s || "").trim().replace(/[^\w\s-]/g, "").replace(/\s+/g, "_") || "Customer";
 }
 
+/**
+ * Mayvees unit numbers follow "{ProjectCode}-{number}" by convention (e.g.
+ * TRT-016), but nothing enforces it -- the project a unit is filed under is
+ * picked separately from the unit number itself. This is a soft check, not
+ * a block: it flags when the two don't line up so a mismatched project
+ * pick doesn't go unnoticed, without stopping a genuine exception.
+ */
+export function unitProjectPrefixMismatch(unitCode: string, projectPrefix: string): boolean {
+  const codePrefix = unitCode.split("-")[0]?.trim().toUpperCase();
+  const projPrefix = projectPrefix.trim().toUpperCase();
+  return !!codePrefix && !!projPrefix && codePrefix !== projPrefix;
+}
+
 const MONTHS = [
   "January", "February", "March", "April", "May", "June",
   "July", "August", "September", "October", "November", "December",

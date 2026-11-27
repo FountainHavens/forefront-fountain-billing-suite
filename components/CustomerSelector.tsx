@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
-import type { Company } from "@/lib/billing-format";
+import { unitProjectPrefixMismatch, type Company } from "@/lib/billing-format";
 
 export interface SelectedCustomer {
   id: string;
@@ -19,11 +19,16 @@ export default function CustomerSelector({
   selected,
   fallbackName,
   onSelect,
+  isAdmin,
 }: {
   company: Company;
   selected: SelectedCustomer | null;
   fallbackName?: string;
   onSelect: (customer: SelectedCustomer | null) => void;
+  /** Whether a brand-new project can be added inline, not just picked from
+   *  the existing list -- Mayvees allows it for any staff; Fountain/Forefront's
+   *  shared `projects` table restricts inserts to admins only. */
+  isAdmin: boolean;
 }) {
   const [customers, setCustomers] = useState<SelectedCustomer[]>([]);
   const [query, setQuery] = useState("");
@@ -37,25 +42,24 @@ export default function CustomerSelector({
   const rootRef = useRef<HTMLDivElement>(null);
   const isMayvees = company === "mayvees";
 
-  // Mayvees only -- a brand-new customer's first unit still belongs to a
-  // project, same as one added later from the Generate page (see
-  // generate-form.tsx's matching picker) -- this is the other place a
-  // Mayvees unit gets created, and it had no way to set one at all.
-  const [mayveesProjects, setMayveesProjects] = useState<{ id: string; name: string; prefix: string }[]>([]);
+  // A brand-new customer's first unit still belongs to a project, same as
+  // one added later from the Generate page (see generate-form.tsx's
+  // matching picker) -- this is the other place a unit gets created, and it
+  // had no way to set one at all.
+  const [projects, setProjects] = useState<{ id: string; name: string; prefix: string | null }[]>([]);
   const NEW_PROJECT_OPTION = "__new__";
+  const canCreateProject = isMayvees || isAdmin;
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [newProjectName, setNewProjectName] = useState("");
   const [newProjectPrefix, setNewProjectPrefix] = useState("");
 
   useEffect(() => {
-    if (!isMayvees) return;
     const supabase = createClient();
-    supabase
-      .from("mayvees_projects")
-      .select("id, name, prefix")
-      .order("name")
-      .then(({ data }) => setMayveesProjects(data ?? []));
-  }, [isMayvees]);
+    const query = isMayvees
+      ? supabase.from("mayvees_projects").select("id, name, prefix").order("name")
+      : supabase.from("projects").select("id, name, prefix").eq("company", company).order("name");
+    query.then(({ data }) => setProjects(data ?? []));
+  }, [isMayvees, company]);
 
   useEffect(() => {
     let active = true;
@@ -125,11 +129,11 @@ export default function CustomerSelector({
       setError("Enter a Client ID -- Mayvees customers aren't numbered automatically.");
       return;
     }
-    if (isMayvees && !selectedProjectId) {
+    if (!selectedProjectId) {
       setError("Pick a project for this customer's unit, or add a new one.");
       return;
     }
-    if (isMayvees && selectedProjectId === NEW_PROJECT_OPTION && (!newProjectName.trim() || !newProjectPrefix.trim())) {
+    if (selectedProjectId === NEW_PROJECT_OPTION && (!newProjectName.trim() || !newProjectPrefix.trim())) {
       setError("Enter both a name and a code for the new project.");
       return;
     }
@@ -182,7 +186,7 @@ export default function CustomerSelector({
             return;
           }
           projectId = newProject.id;
-          setMayveesProjects((prev) => [...prev, newProject].sort((a, b) => a.name.localeCompare(b.name)));
+          setProjects((prev) => [...prev, newProject].sort((a, b) => a.name.localeCompare(b.name)));
         }
         ({ error: unitError } = await supabase.from("mayvees_units").insert({
           unit_code: unitCode,
@@ -229,10 +233,27 @@ export default function CustomerSelector({
       return;
     }
 
+    let devProjectId = selectedProjectId;
+    if (devProjectId === NEW_PROJECT_OPTION) {
+      const { data: newProject, error: projectError } = await supabase
+        .from("projects")
+        .insert({ company, name: newProjectName.trim(), prefix: newProjectPrefix.trim() })
+        .select("id, name, prefix")
+        .single();
+      if (projectError || !newProject) {
+        setBusy(false);
+        setError(projectError?.message || "Could not save the new project.");
+        return;
+      }
+      devProjectId = newProject.id;
+      setProjects((prev) => [...prev, newProject].sort((a, b) => a.name.localeCompare(b.name)));
+    }
+
     const { error: unitError } = await supabase.from("units").insert({
       company,
       customer_id: data.id,
       unit_code: unitCode,
+      project_id: devProjectId,
       created_by: user!.id,
     });
     setBusy(false);
@@ -253,9 +274,25 @@ export default function CustomerSelector({
     setCreating(false);
     setNewName("");
     setNewProjectCode("");
+    setSelectedProjectId("");
+    setNewProjectName("");
+    setNewProjectPrefix("");
     setQuery("");
     setOpen(false);
   }
+
+  // Picking the wrong project from the dropdown isn't something the app can
+  // block -- the unit number and the project are two separate inputs -- but
+  // it can flag the mismatch so it doesn't go unnoticed.
+  const selectedProjectPrefix =
+    selectedProjectId === NEW_PROJECT_OPTION ? newProjectPrefix : projects.find((p) => p.id === selectedProjectId)?.prefix || "";
+  const unitProjectMismatchWarning =
+    selectedProjectPrefix && unitProjectPrefixMismatch(newProjectCode, selectedProjectPrefix) ? (
+      <p className="warn">
+        &quot;{newProjectCode}&quot; doesn&apos;t start with &quot;{selectedProjectPrefix}&quot; -- double check this unit really belongs
+        to the selected project.
+      </p>
+    ) : null;
 
   if (selected) {
     return (
@@ -338,18 +375,20 @@ export default function CustomerSelector({
                   onChange={(e) => setNewClientId(e.target.value)}
                 />
               )}
-              {isMayvees && (
-                <select value={selectedProjectId} onChange={(e) => setSelectedProjectId(e.target.value)}>
-                  <option value="">— Select a project —</option>
-                  {mayveesProjects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.prefix})
-                    </option>
-                  ))}
-                  <option value={NEW_PROJECT_OPTION}>+ Add a new project…</option>
-                </select>
+              <select value={selectedProjectId} onChange={(e) => setSelectedProjectId(e.target.value)}>
+                <option value="">— Select a project —</option>
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                    {p.prefix ? ` (${p.prefix})` : ""}
+                  </option>
+                ))}
+                {canCreateProject && <option value={NEW_PROJECT_OPTION}>+ Add a new project…</option>}
+              </select>
+              {!canCreateProject && (
+                <p className="hint">Only an admin can add a new project -- ask one to add it first if it&apos;s not listed.</p>
               )}
-              {isMayvees && selectedProjectId === NEW_PROJECT_OPTION && (
+              {selectedProjectId === NEW_PROJECT_OPTION && (
                 <>
                   <input
                     type="text"
@@ -371,6 +410,7 @@ export default function CustomerSelector({
                 value={newProjectCode}
                 onChange={(e) => setNewProjectCode(e.target.value)}
               />
+              {unitProjectMismatchWarning}
               <button type="button" className="btn-secondary" disabled={busy} onClick={handleCreate}>
                 {busy ? "Adding…" : "Add"}
               </button>
