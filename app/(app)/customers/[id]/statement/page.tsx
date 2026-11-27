@@ -375,7 +375,11 @@ export default async function CustomerStatementPage({
     : relevantUnits.length > 1
       ? activeProjectFilter
         ? relevantUnits[0].projectLabel || activeProjectFilter
-        : "Multiple Properties"
+        : // Unfiltered and spanning more than one project -- list which ones
+          // by their short code (e.g. "TRT, TOA") rather than the vague
+          // "Multiple Properties", which told you nothing about which units
+          // were actually included.
+          [...new Set(relevantUnits.map((u) => u.projectCode).filter((v): v is string => !!v))].join(", ") || "Multiple Properties"
       : "—";
   const unitCode = singleUnit ? singleUnit.unit_code : relevantUnits.length > 1 ? relevantUnits.map((u) => u.unit_code).join(", ") : "—";
 
