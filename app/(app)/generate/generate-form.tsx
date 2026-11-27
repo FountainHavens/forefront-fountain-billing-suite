@@ -289,7 +289,7 @@ export default function GenerateForm({
     const unitsQuery =
       company === "mayvees"
         ? supabase.from("mayvees_units").select("id, unit_code, unit_type, project_id").eq("occupant_customer_id", selectedCustomer.id)
-        : supabase.from("units").select("id, unit_code, unit_type").eq("customer_id", selectedCustomer.id);
+        : supabase.from("units").select("id, unit_code, unit_type, project_id").eq("customer_id", selectedCustomer.id);
     unitsQuery
       .order("unit_code")
       .then(async ({ data }) => {
@@ -298,7 +298,10 @@ export default function GenerateForm({
         const projectIds = [...new Set(rows.map((u) => (u as { project_id?: string | null }).project_id).filter((v): v is string => !!v))];
         const projectNameById = new Map<string, string>();
         if (projectIds.length) {
-          const { data: projects } = await supabase.from("mayvees_projects").select("id, name").in("id", projectIds);
+          const { data: projects } = await supabase
+            .from(company === "mayvees" ? "mayvees_projects" : "projects")
+            .select("id, name")
+            .in("id", projectIds);
           for (const p of projects ?? []) projectNameById.set(p.id, p.name);
         }
         if (!active) return;
@@ -719,7 +722,7 @@ export default function GenerateForm({
         customerName: customerName.trim(),
         customerPhone: selectedCustomer?.phone || "",
         customerAddress: selectedCustomer?.address || "",
-        projectName: company === "mayvees" ? selectedUnit?.projectName || undefined : undefined,
+        projectName: selectedUnit?.projectName || undefined,
         dueDate: company === "mayvees" && !isReceipt ? formatDateLabel(dueDate) || undefined : undefined,
         billingPeriod: company === "mayvees" && !isReceipt ? billingPeriod.trim() : undefined,
         invoiceRef: invoiceRef.trim(),
