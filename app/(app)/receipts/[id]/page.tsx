@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import PageHeader from "@/components/PageHeader";
 import DeleteDocumentButton from "@/components/DeleteDocumentButton";
 import RegeneratePdfButton from "@/components/RegeneratePdfButton";
+import EmailDocumentButton from "@/components/EmailDocumentButton";
 import { DownloadIcon } from "@/components/icons";
 import { BRANDS, CURRENCY_SYMBOLS, fmt, type Company, type Currency } from "@/lib/billing-format";
 import { buildReconstructedBillingData } from "@/lib/reconstruct-document";
@@ -44,15 +45,33 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
 
   if (!doc) notFound();
 
-  const [{ data: invoice }, { data: staffProfile }, { data: manager }, { data: unit }] = await Promise.all([
+  const [{ data: invoice }, { data: staffProfile }, { data: manager }, { data: unit }, { data: customerRow }] = await Promise.all([
     doc.invoice_id
-      ? supabase.from(isMayvees ? "mayvees_documents" : "documents").select("id, number").eq("id", doc.invoice_id).maybeSingle()
+      ? isMayvees
+        ? supabase
+            .from("mayvees_documents")
+            .select("id, number, customer, amount_minor, currency, created_at, pdf_path, unit_id, customer_ref_id, billing_period, due_date")
+            .eq("id", doc.invoice_id)
+            .maybeSingle()
+            .then((r) => ({ data: r.data ? { ...r.data, company: "mayvees" as const } : null }))
+        : supabase
+            .from("documents")
+            .select("id, company, number, customer, amount_minor, currency, created_at, pdf_path, unit_id, customer_ref_id, billing_period")
+            .eq("id", doc.invoice_id)
+            .maybeSingle()
       : Promise.resolve({ data: null }),
     supabase.from("profiles").select("full_name").eq("id", doc.staff_id).single(),
     !isMayvees && doc.relationship_manager_id
       ? supabase.from("relationship_managers").select("name").eq("id", doc.relationship_manager_id).maybeSingle()
       : Promise.resolve({ data: null }),
     supabase.from(isMayvees ? "mayvees_units" : "units").select("unit_code, unit_type").eq("id", doc.unit_id ?? "").maybeSingle(),
+    doc.customer_ref_id
+      ? supabase
+          .from(isMayvees ? "mayvees_customers" : "customers")
+          .select("email")
+          .eq("id", doc.customer_ref_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null as { email: string | null } | null }),
   ]);
 
   const symbol = CURRENCY_SYMBOLS[doc.currency as Currency] || doc.currency;
@@ -65,6 +84,14 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
   const reconstructed = pdfUrl
     ? null
     : await buildReconstructedBillingData(supabase, { ...doc, doc_type: "receipt" });
+
+  let invoicePdfUrl: string | null = null;
+  if (invoice?.pdf_path) {
+    const { data: signed } = await supabase.storage.from("documents").createSignedUrl(invoice.pdf_path, 600);
+    invoicePdfUrl = signed?.signedUrl ?? null;
+  }
+  const invoiceReconstructed =
+    invoice && !invoicePdfUrl ? await buildReconstructedBillingData(supabase, { ...invoice, doc_type: "invoice" }) : null;
 
   return (
     <>
@@ -80,6 +107,30 @@ export default async function ReceiptDetailPage({ params }: { params: Promise<{ 
               </a>
             ) : (
               reconstructed && <RegeneratePdfButton data={reconstructed} />
+            )}
+            <EmailDocumentButton
+              source={
+                pdfUrl
+                  ? { kind: "url", url: pdfUrl, filename: `${doc.number.replace(/\//g, "-")}.pdf` }
+                  : { kind: "reconstruct", data: reconstructed! }
+              }
+              defaultTo={customerRow?.email || ""}
+              defaultSubject={`Receipt ${doc.number} for ${doc.customer} — ${BRANDS[doc.company as Company].account}`}
+              customerName={doc.customer}
+              label="Email Receipt"
+            />
+            {invoice && (
+              <EmailDocumentButton
+                source={
+                  invoicePdfUrl
+                    ? { kind: "url", url: invoicePdfUrl, filename: `${invoice.number.replace(/\//g, "-")}.pdf` }
+                    : { kind: "reconstruct", data: invoiceReconstructed! }
+                }
+                defaultTo={customerRow?.email || ""}
+                defaultSubject={`Invoice ${invoice.number} for ${invoice.customer} — ${BRANDS[doc.company as Company].account}`}
+                customerName={invoice.customer}
+                label="Email Invoice"
+              />
             )}
             {isAdmin && (
               <Link href={`/generate?edit=${doc.id}`} className="btn-secondary">

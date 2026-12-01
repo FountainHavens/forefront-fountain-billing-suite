@@ -2,17 +2,26 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import EmailDocumentButton from "@/components/EmailDocumentButton";
 
 export default function StatementToolbar({
   from,
   to,
   projects,
   project,
+  customerEmail,
+  customerName,
+  emailSubject,
+  emailFilename,
 }: {
   from: string;
   to: string;
   projects: string[];
   project: string;
+  customerEmail: string;
+  customerName: string;
+  emailSubject: string;
+  emailFilename: string;
 }) {
   const router = useRouter();
   const [fromVal, setFromVal] = useState(from);
@@ -56,6 +65,12 @@ export default function StatementToolbar({
       <button type="button" className="btn-primary" onClick={() => window.print()}>
         Print / Save as PDF
       </button>
+      <EmailDocumentButton
+        source={{ kind: "element", selector: ".statement-sheet", filename: emailFilename }}
+        defaultTo={customerEmail}
+        defaultSubject={emailSubject}
+        customerName={customerName}
+      />
     </div>
   );
 }

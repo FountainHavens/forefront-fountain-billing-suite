@@ -207,13 +207,13 @@ export default async function CustomerStatementPage({
   // an id that isn't a developer customer might be one of theirs instead.
   const { data: developerCustomer } = await supabase
     .from("customers")
-    .select("id, company, customer_id, customer_code, name, starting_balance_minor, starting_balance_currency, created_at")
+    .select("id, company, customer_id, customer_code, name, email, starting_balance_minor, starting_balance_currency, created_at")
     .eq("id", id)
     .maybeSingle();
 
   const { data: mayveesCustomerRow } = developerCustomer
-    ? { data: null as { id: string; client_id: string; name: string; created_at: string } | null }
-    : await supabase.from("mayvees_customers").select("id, client_id, name, created_at").eq("id", id).maybeSingle();
+    ? { data: null as { id: string; client_id: string; name: string; email: string | null; created_at: string } | null }
+    : await supabase.from("mayvees_customers").select("id, client_id, name, email, created_at").eq("id", id).maybeSingle();
 
   if (!developerCustomer && !mayveesCustomerRow) notFound();
 
@@ -225,6 +225,7 @@ export default async function CustomerStatementPage({
         customer_id: mayveesCustomerRow!.client_id,
         customer_code: mayveesCustomerRow!.client_id,
         name: mayveesCustomerRow!.name,
+        email: mayveesCustomerRow!.email,
         starting_balance_minor: 0,
         starting_balance_currency: "NGN",
         created_at: mayveesCustomerRow!.created_at,
@@ -394,6 +395,10 @@ export default async function CustomerStatementPage({
         to={to || defaultTo}
         projects={projectCodes.sort()}
         project={activeProjectFilter || ""}
+        customerEmail={customer.email || ""}
+        customerName={customer.name}
+        emailSubject={`Account Statement for ${customer.name}`}
+        emailFilename={documentFilename({ company: customer.company, type: "statement", customerName: customer.name, number: "" })}
       />
 
       {groups.length === 0 ? (

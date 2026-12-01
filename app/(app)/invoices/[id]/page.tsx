@@ -5,6 +5,7 @@ import PageHeader from "@/components/PageHeader";
 import StatusPill, { type DocumentStatus } from "@/components/StatusPill";
 import DeleteDocumentButton from "@/components/DeleteDocumentButton";
 import RegeneratePdfButton from "@/components/RegeneratePdfButton";
+import EmailDocumentButton from "@/components/EmailDocumentButton";
 import { DownloadIcon } from "@/components/icons";
 import { BRANDS, CURRENCY_SYMBOLS, fmt, type Company, type Currency } from "@/lib/billing-format";
 import { buildReconstructedBillingData } from "@/lib/reconstruct-document";
@@ -43,7 +44,7 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
 
   if (!doc) notFound();
 
-  const [{ data: statusRow }, { data: receipts }, { data: installments }, { data: staffProfile }, { data: unit }] =
+  const [{ data: statusRow }, { data: receipts }, { data: installments }, { data: staffProfile }, { data: unit }, { data: customerRow }] =
     await Promise.all([
     supabase.from(isMayvees ? "mayvees_invoice_status" : "invoice_status").select("*").eq("invoice_id", doc.id).single(),
     isMayvees
@@ -66,6 +67,13 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
       .order("installment_number", { ascending: true }),
     supabase.from("profiles").select("full_name").eq("id", doc.staff_id).single(),
     supabase.from(isMayvees ? "mayvees_units" : "units").select("unit_code, unit_type").eq("id", doc.unit_id ?? "").maybeSingle(),
+    doc.customer_ref_id
+      ? supabase
+          .from(isMayvees ? "mayvees_customers" : "customers")
+          .select("email")
+          .eq("id", doc.customer_ref_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null as { email: string | null } | null }),
   ]);
 
   const paidTotal = (statusRow?.amount_paid_minor ?? 0) / 100;
@@ -100,6 +108,16 @@ export default async function InvoiceDetailPage({ params }: { params: Promise<{ 
             ) : (
               reconstructed && <RegeneratePdfButton data={reconstructed} />
             )}
+            <EmailDocumentButton
+              source={
+                pdfUrl
+                  ? { kind: "url", url: pdfUrl, filename: `${doc.number.replace(/\//g, "-")}.pdf` }
+                  : { kind: "reconstruct", data: reconstructed! }
+              }
+              defaultTo={customerRow?.email || ""}
+              defaultSubject={`Invoice ${doc.number} for ${doc.customer} — ${BRANDS[doc.company as Company].account}`}
+              customerName={doc.customer}
+            />
             {balance > 0 && (
               <Link href={`/generate?receiptFor=${doc.id}`} className="btn-primary" style={{ width: "auto" }}>
                 Create Receipt

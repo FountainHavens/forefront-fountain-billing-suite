@@ -10,6 +10,7 @@ export interface SelectedCustomer {
   customerId: string;
   customerCode: string;
   phone: string | null;
+  email: string | null;
   /** Mayvees only -- printed on the "Client Address" line. */
   address?: string | null;
 }
@@ -65,31 +66,33 @@ export default function CustomerSelector({
     let active = true;
     const supabase = createClient();
     const query = isMayvees
-      ? supabase.from("mayvees_customers").select("id, name, client_id, phone, address").order("name")
-      : supabase.from("customers").select("id, name, customer_id, customer_code, phone").eq("company", company).order("name");
+      ? supabase.from("mayvees_customers").select("id, name, client_id, phone, email, address").order("name")
+      : supabase.from("customers").select("id, name, customer_id, customer_code, phone, email").eq("company", company).order("name");
     query.then(({ data }) => {
       if (!active) return;
       setCustomers(
         isMayvees
-          ? ((data ?? []) as { id: string; name: string; client_id: string; phone: string | null; address: string | null }[]).map(
-              (c) => ({
+          ? (
+              (data ?? []) as { id: string; name: string; client_id: string; phone: string | null; email: string | null; address: string | null }[]
+            ).map((c) => ({
                 id: c.id,
                 name: c.name,
                 customerId: c.client_id,
                 customerCode: c.client_id,
                 phone: c.phone,
+                email: c.email,
                 address: c.address,
-              })
-            )
-          : ((data ?? []) as { id: string; name: string; customer_id: string; customer_code: string; phone: string | null }[]).map(
-              (c) => ({
+              }))
+          : (
+              (data ?? []) as { id: string; name: string; customer_id: string; customer_code: string; phone: string | null; email: string | null }[]
+            ).map((c) => ({
                 id: c.id,
                 name: c.name,
                 customerId: c.customer_id,
                 customerCode: c.customer_code,
                 phone: c.phone,
-              })
-            )
+                email: c.email,
+              }))
       );
     });
     return () => {
@@ -207,6 +210,7 @@ export default function CustomerSelector({
         customerId: data.client_id,
         customerCode: data.client_id,
         phone: data.phone,
+        email: null,
       };
       setCustomers((prev) => [...prev, picked].sort((a, b) => a.name.localeCompare(b.name)));
       onSelect(picked);
@@ -268,6 +272,7 @@ export default function CustomerSelector({
       customerId: data.customer_id,
       customerCode: data.customer_code,
       phone: data.phone,
+      email: null,
     };
     setCustomers((prev) => [...prev, picked].sort((a, b) => a.name.localeCompare(b.name)));
     onSelect(picked);

@@ -20,6 +20,7 @@ import {
 } from "@/lib/billing-format";
 import type { BillingLineItem } from "@/lib/generator2";
 import PageHeader from "@/components/PageHeader";
+import EmailDocumentButton from "@/components/EmailDocumentButton";
 import { DownloadIcon } from "@/components/icons";
 import { createClient } from "@/lib/supabase/client";
 import { companyThemeVars } from "@/lib/company-theme";
@@ -154,6 +155,10 @@ export default function GenerateForm({
   ]);
 
   const [status, setStatus] = useState<"idle" | "generating" | "error" | "done">("idle");
+  // Holds the PDF just produced by a successful submit so "Email" beside the
+  // success message can send those exact bytes straight away, with no need
+  // to re-download or re-fetch the document from its own page afterward.
+  const [lastGenerated, setLastGenerated] = useState<{ bytes: Uint8Array; filename: string; subject: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const isReceipt = docType === "receipt";
@@ -424,13 +429,13 @@ export default function GenerateForm({
         const { data: cust } = isMayveesDoc
           ? await supabase
               .from("mayvees_customers")
-              .select("id, name, client_id, phone, address")
+              .select("id, name, client_id, phone, email, address")
               .eq("id", doc.customer_ref_id)
               .single()
               .then((r) => ({ data: r.data ? { ...r.data, customer_id: r.data.client_id, customer_code: r.data.client_id } : null }))
           : await supabase
               .from("customers")
-              .select("id, name, customer_id, customer_code, phone")
+              .select("id, name, customer_id, customer_code, phone, email")
               .eq("id", doc.customer_ref_id)
               .single();
         if (cust) {
@@ -440,6 +445,7 @@ export default function GenerateForm({
             customerId: cust.customer_id,
             customerCode: cust.customer_code,
             phone: cust.phone,
+            email: cust.email,
             address: isMayveesDoc ? (cust as { address?: string | null }).address : undefined,
           };
           setSelectedCustomer(picked);
@@ -525,7 +531,7 @@ export default function GenerateForm({
         const { data: cust } = isMayveesDoc
           ? await supabase
               .from("mayvees_customers")
-              .select("id, name, client_id, phone, address")
+              .select("id, name, client_id, phone, email, address")
               .eq("id", doc.customer_ref_id)
               .maybeSingle()
               .then((r) => ({
@@ -535,7 +541,7 @@ export default function GenerateForm({
               }))
           : await supabase
               .from("customers")
-              .select("id, name, customer_id, customer_code, phone")
+              .select("id, name, customer_id, customer_code, phone, email")
               .eq("id", doc.customer_ref_id)
               .maybeSingle();
         if (cust) {
@@ -545,6 +551,7 @@ export default function GenerateForm({
             customerId: cust.customer_id,
             customerCode: cust.customer_code,
             phone: cust.phone,
+            email: cust.email,
             address: isMayveesDoc ? (cust as { address?: string | null }).address : undefined,
           };
           setSelectedCustomer(picked);
@@ -646,6 +653,7 @@ export default function GenerateForm({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setLastGenerated(null);
 
     if (!customerName.trim()) {
       setError("Search or add a customer before generating the document.");
@@ -741,6 +749,11 @@ export default function GenerateForm({
         signatureImage,
       });
       downloadBlob(bytes, outName);
+      setLastGenerated({
+        bytes,
+        filename: outName,
+        subject: `${isReceipt ? "Receipt" : "Invoice"} ${resolvedNumber} for ${selectedCustomer?.name || "—"} — ${BRANDS[company].account}`,
+      });
 
       const supabaseForUpload = createClient();
       const {
@@ -1677,9 +1690,19 @@ export default function GenerateForm({
               </p>
             )}
             {status === "done" && (
-              <p className="ok" style={{ display: "block" }}>
-                Document generated and logged.
-              </p>
+              <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                <p className="ok" style={{ display: "block", margin: 0 }}>
+                  Document generated and logged.
+                </p>
+                {lastGenerated && (
+                  <EmailDocumentButton
+                    source={{ kind: "bytes", bytes: lastGenerated.bytes, filename: lastGenerated.filename }}
+                    defaultTo={selectedCustomer?.email || ""}
+                    defaultSubject={lastGenerated.subject}
+                    customerName={selectedCustomer?.name}
+                  />
+                )}
+              </div>
             )}
           </form>
         </section>
