@@ -78,6 +78,16 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true });
   }
 
+  if (body.action === "setPassword") {
+    const { userId, password } = body;
+    if (typeof userId !== "string" || typeof password !== "string" || password.length < 8) {
+      return NextResponse.json({ error: "Invalid fields" }, { status: 400 });
+    }
+    const { error } = await admin.auth.admin.updateUserById(userId, { password });
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json({ ok: true });
+  }
+
   if (body.action === "setBanned") {
     const { userId, banned } = body;
     if (typeof userId !== "string" || typeof banned !== "boolean") {
